@@ -17,10 +17,12 @@ Wintermute follows a strict hexagonal architecture inside [wintermute/app/](../.
 3. **Outbound Adapters ([wintermute/app/adapters/outbound/](../../wintermute/app/adapters/outbound)):**
    - **Antigravity SDK Harness ([antigravity_harness.py](../../wintermute/app/adapters/outbound/antigravity_harness.py)):** Maps role definitions to `LocalAgentConfig`, `LocalOpenAIAgentConfig`, or `LiteRTAgentConfig` with per-role `thinking_level`, `CompactionConfig` (`compaction_token_threshold`), deterministic tool/skill ordering, exact allowlist policies, raw build-command guards, subagent wiring, `@hooks.pre_tool_call_decide` worktree materialization, `@hooks.on_interaction`, and session continuation (`conversation_id`).
    - **Just AST Synthesizer ([just_synthesizer.py](../../wintermute/app/adapters/outbound/just_synthesizer.py)):** Parses `just --dump --dump-format json` into typed Python `just_*` tools scoped per role and domain (with output compaction and per-recipe `build_locks`), plus `dispatch_work_unit` and `escalate_to_tech_lead`.
-   - **Worktree Manager ([worktree_manager.py](../../wintermute/app/adapters/outbound/worktree_manager.py)):** Manages ephemeral per-task workspaces (`.wintermute/worktrees/<task_id>` with lazy `git worktree add` or Btrfs CoW snapshots, plus `--no-worktree` direct mode) and isolated `build/workspace/<task_id>` outputs.
+   - **Worktree Manager ([worktree_manager.py](../../wintermute/app/adapters/outbound/worktree_manager.py)):** Manages ephemeral per-task workspaces (`.wintermute/worktrees/<task_id>` with lazy `git worktree add`, plus `--no-worktree` direct mode) and isolated `build/workspace/<task_id>` outputs.
    - **SQLite Storage ([sqlite_storage.py](../../wintermute/app/adapters/outbound/sqlite_storage.py)):** Unified persistence for tasks, work units, subagent runs, audit events, cost ledger, model pricing cache, and hybrid `FTS5` + `sqlite-vec` memory.
    - **Auto-Pricing Catalog ([pricing_catalog.py](../../wintermute/app/adapters/outbound/pricing_catalog.py)):** Syncs live model rates from `models.dev` with OpenRouter fallback and hardcoded emergency rates.
-4. **Inbound CLI & REPL ([wintermute/app/adapters/inbound/cli/main.py](../../wintermute/app/adapters/inbound/cli/main.py)):** Click + Rich terminal interface supporting interactive REPL conversations and non-interactive `exec` runs.
+4. **Inbound CLI, REPL & Web Mission Control ([wintermute/app/adapters/inbound/](../../wintermute/app/adapters/inbound)):**
+   - **CLI & REPL ([cli/main.py](../../wintermute/app/adapters/inbound/cli/main.py)):** Click + Rich terminal interface supporting `chat`, `exec`, `serve`, `sessions` (including `approve`), `budget`, `tools`, `pipelines`, `models`, and `memory`, displaying `active_server_lease` ownership when sessions run under the web server.
+   - **Web Mission Control & Admin Console ([web/__init__.py](../../wintermute/app/adapters/inbound/web/__init__.py)):** BlackSheep + Uvicorn + Jinja2 + vendored Pico CSS / HTMX / Alpine.js browser UI on `127.0.0.1:8420` with live SSE (`Last-Event-ID` replay), parallel `WorkUnit` inspection, inline HITL replies, `READY_FOR_REVIEW` diff review & Approve/Land (`ff` / `no-ff`), budget/pricing governance, lock/worktree operations, platform introspection, and hybrid memory administration. Non-loopback bindings require `WINTERMUTE_WEB_TOKEN`.
 
 ---
 
@@ -71,12 +73,17 @@ just wintermute chat
 just wintermute chat --continue
 just wintermute chat --resume task_abc123
 
-# List, inspect, resume, rename, or delete stored cross-process sessions
+# List, inspect, resume, rename, approve, or delete stored cross-process sessions
 just wintermute sessions list
 just wintermute sessions show latest
 just wintermute sessions resume task_abc123
 just wintermute sessions rename task_abc123 "zlib Musl Fix"
+just wintermute sessions approve task_abc123 --strategy ff
 just wintermute sessions delete task_abc123
+
+# Start the Web Mission Control & Admin server (default 127.0.0.1:8420)
+just wintermute serve
+WINTERMUTE_WEB_TOKEN="secret" just wintermute serve 0.0.0.0 8420
 
 # Execute a single prompt non-interactively
 just wintermute exec "Patch CVE-2025-1234 in zlib" --domain packages --target zlib
@@ -88,10 +95,14 @@ just wintermute exec "Update README notes" --domain docs --no-worktree
 just wintermute exec --resume task_abc123 --budget-top-up 5.0
 just wintermute exec --work-unit wu_xyz789 --from-start
 
-# Inspect configured pipelines, models/pricing, and role-scoped tools
+# Inspect configured pipelines, models/pricing, role-scoped tools, and budget
 just wintermute pipelines
 just wintermute models
 just wintermute tools --role senior_coder --domain packages
+just wintermute budget
+
+# Reset current month budget (forgets all monthly expenses and any extra task/daily budget added)
+just wintermute budget reset
 
 # Search, inspect, add, or consolidate hybrid knowledge entries
 just wintermute memory search "musl static link"
@@ -103,4 +114,6 @@ just wintermute lint
 just wintermute test
 ```
 
-Inside `wintermute chat`, slash commands provide live inspection and control: `/sessions [n|<id>|show <id>|delete <id>|rename <id> <title>|resume <id>]`, `/resume <id|prefix|#n|latest>`, `/rename <title>`, `/new`, `/status [id]`, `/fast-path [on|off]`, `/wu-resume [id] [hint]`, `/wu-retry [id] [hint]`, `/history [n]`, `/retry [n]`, `/pipeline`, `/cost [id]`, `/budget +<amount> | daily [+]<amount>`, `/diff`, `/tools [role] [domain]`, `/memory [query]`, `/help`, and `/exit`.
+Inside `wintermute chat`, slash commands provide live inspection and control: `/sessions [n|<id>|show <id>|delete <id>|rename <id> <title>|resume <id>]`, `/resume <id|prefix|#n|latest>`, `/rename <title>`, `/new`, `/status [id]`, `/fast-path [on|off]`, `/wu-resume [id] [hint]`, `/wu-retry [id] [hint]`, `/history [n]`, `/retry [n]`, `/pipeline`, `/cost [id]`, `/budget +<amount> | daily [+]<amount> | reset [YYYY-MM]`, `/diff`, `/tools [role] [domain]`, `/memory [query]`, `/help`, and `/exit`.
+
+For architecture details, extension guides (how to add new agents, skills, tools, and pipelines), and the full SQLite Entity-Relationship (ER) schema, see [wintermute/docs/architecture.md](../../wintermute/docs/architecture.md) and [Wintermute Architecture Specification](../specifications/wintermute_architecture.md).

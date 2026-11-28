@@ -6,7 +6,7 @@ This document specifies the system architecture, domain boundaries, stage-gate p
 
 ## 1. Architectural Blueprint & Hexagonal Layers
 
-Wintermute uses a Pragmatic Hexagonal (Ports & Adapters) architecture under [wintermute/app/](../../wintermute/app) so pure domain logic and pipeline state machines remain isolated from SDK, SQLite, git/Btrfs, and terminal specifics:
+Wintermute uses a Pragmatic Hexagonal (Ports & Adapters) architecture under [wintermute/app/](../../wintermute/app) so pure domain logic and pipeline state machines remain isolated from SDK, SQLite, git, and terminal specifics:
 
 ```mermaid
 graph TD
@@ -33,7 +33,7 @@ graph TD
         JustSynth["JustToolSynthesizer (just --dump JSON AST + Semaphores)"]
         Storage["SQLiteStorageAdapter (WAL + FTS5 + sqlite-vec vec0)"]
         Pricing["PricingCatalogAdapter (models.dev / OpenRouter / Emergency Cache)"]
-        Worktree["WorktreeManagerAdapter (Btrfs CoW / Git Worktree / --no-worktree)"]
+        Worktree["WorktreeManagerAdapter (Lazy Git Worktree / --no-worktree)"]
     end
 
     CLI --> Router
@@ -55,9 +55,11 @@ graph TD
    - **Pipeline Engine ([pipeline.py](../../wintermute/app/application/pipeline.py)):** Deterministic stage-gate runner supporting `AGENT`, `GATE`, and `COMMIT` stages, `@hooks.stop` file-edit enforcement, `skip_next_gate_if_unmodified`, automatic `pkg::logs` attachment when `attach_build_logs = true`, and pre-commit `last_file_modified_at <= last_gate_passed_at` guards.
    - **Cost Controller ([cost_service.py](../../wintermute/app/application/cost_service.py)):** Pre-turn and post-turn enforcement of per-task and daily USD budgets, transitioning tasks to `PAUSED_BUDGET` on limit breach.
    - **Knowledge Service ([knowledge_service.py](../../wintermute/app/application/knowledge_service.py)):** Embeds notes with `gemini-embedding-001` (`768` dims) or offline deterministic hashing, primes `AGENT` prompts, captures automatic/explicit notes, and consolidates stale entries per `(domain, target)`.
-3. **Bootstrap & Config ([wintermute/app/bootstrap/](../../wintermute/app/bootstrap)):** Loads and merges [wintermute.toml](../../wintermute/wintermute.toml) + `.wintermute/config.toml`, resolves markdown role files + overrides, validates `agentskills.io` skills, and wires the dependency container ([container.py](../../wintermute/app/bootstrap/container.py)).
+3. **Bootstrap, Config & Telemetry ([wintermute/app/bootstrap/](../../wintermute/app/bootstrap)):** Loads and merges [wintermute.toml](../../wintermute/wintermute.toml) + `.wintermute/config.toml`, resolves markdown role files + overrides, validates `agentskills.io` skills, configures OpenTelemetry SDK + OTLP export ([telemetry.py](../../wintermute/app/bootstrap/telemetry.py), defaulting to `otlp.duck-hamlet.ts.net`), and wires the dependency container ([container.py](../../wintermute/app/bootstrap/container.py)).
 4. **Outbound Adapters ([wintermute/app/adapters/outbound/](../../wintermute/app/adapters/outbound)):** Concrete implementations of every port.
-5. **Inbound Adapters ([wintermute/app/adapters/inbound/](../../wintermute/app/adapters/inbound)):** Click + Rich CLI and REPL ([main.py](../../wintermute/app/adapters/inbound/cli/main.py), [ui.py](../../wintermute/app/adapters/inbound/cli/ui.py)).
+5. **Inbound Adapters ([wintermute/app/adapters/inbound/](../../wintermute/app/adapters/inbound)):**
+   - Click + Rich CLI and REPL ([main.py](../../wintermute/app/adapters/inbound/cli/main.py), [ui.py](../../wintermute/app/adapters/inbound/cli/ui.py)) with `serve`, `sessions approve`, and `active_server_lease` ownership indicators.
+   - BlackSheep + Uvicorn Web Mission Control & Admin Console ([web/__init__.py](../../wintermute/app/adapters/inbound/web/__init__.py)) using server-rendered Jinja2, vendored Pico CSS / HTMX / Alpine.js, SSE with `Last-Event-ID` replay via `EventBus` ([event_bus.py](../../wintermute/app/application/event_bus.py)), and `SessionScheduler` ([scheduler.py](../../wintermute/app/application/scheduler.py)) for bounded concurrent execution, parallel `WorkUnit` fan-out (`mode="multi"`), async HITL, and `READY_FOR_REVIEW` merge gating (`ff` / `no-ff`), protected by loopback-by-default binding, `WINTERMUTE_WEB_TOKEN` auth, CSRF tokens, and path canonicalization.
 
 ---
 
@@ -67,7 +69,7 @@ Configuration separates infrastructure, role permissions, and reusable workflows
 
 | Tier | Source Files | Responsibility |
 | :--- | :--- | :--- |
-| **Platform & Pipelines** | [wintermute.toml](../../wintermute/wintermute.toml), `.wintermute/config.toml` | `[models.*]` profiles (Gemini API, Vertex AI, `openai_compat`, `litert`), `[agents.*]` model/`thinking_level`/`compaction_token_threshold`/budget defaults, `[cost]`, `[memory]`, `[concurrency.build_locks]`, `[pipeline]` templates, and `domain_defaults`. |
+| **Platform & Pipelines** | [wintermute.toml](../../wintermute/wintermute.toml), `.wintermute/config.toml` | `[models.*]` profiles (Gemini API, Vertex AI, `openai_compat`, `litert`), `[agents.*]` model/`thinking_level`/`compaction_token_threshold`/budget defaults, `[cost]`, `[memory]`, `[telemetry]`, `[concurrency.build_locks]`, `[pipeline]` templates, and `domain_defaults`. |
 | **Role Definitions** | `wintermute/agents/<role>.md`, `.wintermute/agents/<role>.md` | YAML frontmatter (`description`, `read_only`, `thinking_level`, `compaction_token_threshold`, `skills`, `allowed_subagents`, `allowed_tools`, `denied_tools`) + markdown system instructions. Supports `@domain`, `@read_only`, and glob tool patterns. |
 | **Agent Skills** | `wintermute/skills/<skill>/SKILL.md`, `.wintermute/skills/<skill>/SKILL.md` | Follows the [agentskills.io](https://agentskills.io/) specification (`name`, `description` frontmatter) surfaced via SDK `skills_paths` for progressive disclosure and stage prompt injection. |
 
@@ -88,15 +90,112 @@ Configuration separates infrastructure, role permissions, and reusable workflows
 
 * **Capabilities & Subagents:** `CapabilitiesConfig` explicitly enables filtered built-in tools (`read_only` stages strip `edit_file`, `create_file`, and `run_command`), populates `SubagentConfig` targets from `allowed_subagents`, and propagates role `AgentRoleConfig.thinking_level` (or escalation override via `GeminiModelOptions.thinking_level`) onto Gemini/Vertex targets.
 * **Deny-First Exact Policy:** Constructs ordered `PolicyBuilder` rules: blocks raw `cargo`/`pytest`/`straylight`/`fstools` invocations inside `run_command` via `should_block_raw_command`, applies explicit denies (`read_only` writes + `denied_tools`), adds exact `policy.allow(name)` entries for allowed synthesized `just_*` and built-in tools, and finishes with `policy.deny("*", ..., name="deny_all")`.
-* **Runtime Hooks & Sessions:** Attaches `@hooks.stop` (verifying worktree edits before allowing stop), `@hooks.pre_tool_call_decide` (lazy sub-repo materialization prior to writes), `@hooks.on_interaction` (interactive clarification routing), `@hooks.post_tool_call`, and 36-char UUID4 `conversation_id` persistence with `SessionContinuationMode.CREATE_OR_RESUME`.
+* **Runtime Hooks & Sessions:** Attaches `@hooks.stop` (verifying worktree edits before allowing stop), `@hooks.pre_tool_call_decide` (lazy sub-repo materialization prior to writes), `@hooks.on_interaction` (interactive clarification routing), `@hooks.on_compaction`, Antigravity SDK `get_otel_hooks()` tracing, and 36-char UUID4 `conversation_id` persistence with `SessionContinuationMode.CREATE_OR_RESUME`.
 
 ---
 
 ## 4. Tool Synthesis, Unified State & Worktree Isolation
 
-* **Just AST Synthesis ([just_synthesizer.py](../../wintermute/app/adapters/outbound/just_synthesizer.py)):** Inspects `just --dump --dump-format json`, maps recipe targets and parameters into typed async Python callables with `inspect.Signature`, preserves intermediate empty optional positional parameters, resolves `pkg_name` <-> `target` aliases safely, falls back from `pkg::verify` to `pkg::verify-all` when untargeted, and enforces `asyncio.Semaphore` build locks (`pkg::build`, `pkg::build-group`, `sandbox::build`, `live::build`, `live::run`).
+* **Just AST Synthesis & Host Network Egress ([just_synthesizer.py](../../wintermute/app/adapters/outbound/just_synthesizer.py), [network_client.py](../../wintermute/app/adapters/outbound/network_client.py)):** Inspects `just --dump --dump-format json`, maps recipe targets and parameters into typed async Python callables with `inspect.Signature` (strictly blocking `bootstrap::*` and `sandbox::*` recipes so agents never rebuild the bootstrap or compiler sandbox), normalizes `packages/<pkg>` targets to bare `<pkg>` names, preserves intermediate empty optional positional parameters, resolves `pkg_name` <-> `target` aliases safely, falls back from `pkg::verify` to `pkg::verify-all` when untargeted, and enforces `asyncio.Semaphore` build locks (`pkg::build`, `pkg::build-group`, `live::build`, `live::run`). While `run_command` remains strictly offline-sandboxed (`enable_sandbox=True`), host-side `http_fetch` routes through `NetworkEgressClient`, enforcing `[network]` `allowed_domains`/`denied_domains` and logging peer `ip:port`, status, and bytes to OpenTelemetry and SQLite `task_events` (`NETWORK_EGRESS`).
+* **Guarded No-Op Confirmation & WorkUnit Status Ledger ([single_agent_service.py](../../wintermute/app/application/single_agent_service.py)):** Exposes `resolve_work_unit(summary, work_unit_id)` and `get_work_unit_status()` to `coordinator` and `tech_lead` so escalated `WorkUnit`s that legitimately require no file modifications are confirmed and marked `COMPLETED`—while refusing resolution when uncommitted git edits exist for the target, when the unit escalated from a failed build/validation gate, or across unrelated units during escalation—and appends a structured `WorkUnit Status Ledger` (including live `Worktree Git Status`) at the end of multi-unit runs.
 * **Package Tool Consolidation:** [fstools/src/fstools/pkg.py](../../fstools/src/fstools/pkg.py) and [just/pkg.just](../../just/pkg.just) expose `audit` (OSV.dev), `checksum`, `logs`, `verify`, `verify-all`, `resolve`, `build`, `create`, `convert`, `info`, and `list`.
-* **Unified SQLite + Hybrid Memory ([sqlite_storage.py](../../wintermute/app/adapters/outbound/sqlite_storage.py)):** WAL-mode database holding `tasks`, `work_units`, `subagent_runs`, `task_events`, `cost_ledger`, `model_pricing_cache`, `knowledge_entries`, `knowledge_fts` (`FTS5`), and `knowledge_vec` (`sqlite-vec` `vec0` with pure-Python cosine fallback), fused via Reciprocal Rank Fusion (`k = 60`).
-* **Worktree & Build Isolation ([worktree_manager.py](../../wintermute/app/adapters/outbound/worktree_manager.py)):** Provisioned lazily under `.wintermute/worktrees/<task_id>` with Btrfs CoW snapshots or per-sub-repo `git worktree add -B wintermute/<task_id>` and isolated `build/workspace/<task_id>` directories (or in-place via `--no-worktree`), exposing multi-repo diffs and local fast-forward merges.
+* **Unified SQLite + Hybrid Memory ([sqlite_storage.py](../../wintermute/app/adapters/outbound/sqlite_storage.py)):** WAL-mode database holding `tasks`, `work_units`, `subagent_runs`, `task_events`, `task_messages`, `cost_ledger`, `monthly_spend`, `model_pricing_cache`, `runtime_settings`, `knowledge_entries`, `knowledge_fts` (`FTS5`), and `knowledge_vec` (`sqlite-vec` `vec0` with pure-Python cosine fallback), fused via Reciprocal Rank Fusion (`k = 60`). Also supports `reset_current_month_budget()` to clear current-month ledger/rollups and extra budget grants/overrides.
+* **Worktree & Build Isolation ([worktree_manager.py](../../wintermute/app/adapters/outbound/worktree_manager.py)):** Provisioned lazily under `.wintermute/worktrees/<task_id>` with per-sub-repo `git worktree add -B wintermute/<task_id>` and isolated `build/workspace/<task_id>` directories (linked via `<worktree>/build`, seeded with symlinks to host `sandbox-root.tgz`, `straylight`, `fstools` and hardlinks to pre-built `build/packages/*.tar.gz` for container-safe copy-on-write builds), exposing multi-repo diffs and local fast-forward merges.
+
+---
+
+## 5. Database Entity-Relationship (ER) Diagram
+
+For full column definitions, indices, and extension guides (adding new roles, skills, tools, and pipelines), see [wintermute/docs/architecture.md](../../wintermute/docs/architecture.md).
+
+```mermaid
+erDiagram
+    tasks ||--o{ work_units : "decomposes into"
+    tasks ||--o{ subagent_runs : "executes turns"
+    tasks ||--o{ task_events : "emits audit trail"
+    tasks ||--o{ task_messages : "stores conversation"
+    tasks ||--o{ cost_ledger : "accrues spend"
+    work_units ||--o{ subagent_runs : "runs stage turns"
+    knowledge_entries ||--|| knowledge_fts : "indexed in FTS5 (rowid)"
+    knowledge_entries ||--o| knowledge_vec : "indexed in vec0 (rowid)"
+
+    tasks {
+        TEXT id PK
+        TEXT title
+        TEXT description
+        TEXT status
+        TEXT domain
+        TEXT target
+        REAL total_tokens
+        REAL total_usd_cost
+        REAL extra_usd_granted
+        REAL max_usd
+        TEXT conversation_id
+        TEXT updated_at
+    }
+
+    work_units {
+        TEXT id PK
+        TEXT task_id FK
+        TEXT title
+        TEXT status
+        TEXT pipeline_template
+        INTEGER current_stage_index
+        TEXT assigned_role
+        TEXT stage_conversations_json
+        TEXT last_gate_passed_at
+        TEXT last_file_modified_at
+    }
+
+    subagent_runs {
+        TEXT id PK
+        TEXT task_id FK
+        TEXT work_unit_id FK
+        TEXT role
+        TEXT model_id
+        INTEGER total_tokens
+        REAL usd_cost
+        TEXT status
+    }
+
+    cost_ledger {
+        INTEGER id PK
+        TEXT timestamp
+        TEXT task_id FK
+        TEXT subagent_run_id FK
+        TEXT model_id
+        INTEGER total_tokens
+        REAL usd_cost
+    }
+
+    monthly_spend {
+        TEXT month PK
+        REAL total_usd
+        INTEGER total_tokens
+        TEXT updated_at
+    }
+
+    runtime_settings {
+        TEXT key PK
+        TEXT value
+        TEXT updated_at
+    }
+
+    model_pricing_cache {
+        TEXT model_id PK
+        REAL input_per_1m_usd
+        REAL output_per_1m_usd
+    }
+
+    knowledge_entries {
+        TEXT id PK
+        TEXT category
+        TEXT domain
+        TEXT target
+        TEXT title
+        TEXT content
+        BLOB embedding_blob
+    }
+```
 
 For operational commands and REPL usage, see the [Wintermute Platform Guide](../guides/wintermute.md).
