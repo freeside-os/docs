@@ -21,7 +21,7 @@ Wintermute follows a strict hexagonal architecture inside [wintermute/app/](../.
    - **SQLite Storage ([sqlite_storage.py](../../wintermute/app/adapters/outbound/sqlite_storage.py)):** Unified persistence for tasks, work units, subagent runs, audit events, cost ledger, model pricing cache, and hybrid `FTS5` + `sqlite-vec` memory.
    - **Auto-Pricing Catalog ([pricing_catalog.py](../../wintermute/app/adapters/outbound/pricing_catalog.py)):** Syncs live model rates from `models.dev` with OpenRouter fallback and hardcoded emergency rates.
 4. **Inbound CLI, REPL & Web Mission Control ([wintermute/app/adapters/inbound/](../../wintermute/app/adapters/inbound)):**
-   - **CLI & REPL ([cli/main.py](../../wintermute/app/adapters/inbound/cli/main.py)):** Click + Rich terminal interface supporting `chat`, `exec`, `serve`, `sessions` (including `approve`), `budget`, `tools`, `pipelines`, `models`, and `memory`, displaying `active_server_lease` ownership when sessions run under the web server.
+   - **CLI & REPL ([cli/main.py](../../wintermute/app/adapters/inbound/cli/main.py)):** Click + Rich terminal interface supporting `chat`, `exec`, `ui`, `sessions` (including `approve`), `budget`, `tools`, `pipelines`, `models`, and `memory`, displaying `active_server_lease` ownership when sessions run under the web server.
    - **Web Mission Control & Admin Console ([web/__init__.py](../../wintermute/app/adapters/inbound/web/__init__.py)):** BlackSheep + Uvicorn + Jinja2 + vendored Pico CSS / HTMX / Alpine.js browser UI on `127.0.0.1:8420` with live SSE (`Last-Event-ID` replay), parallel `WorkUnit` inspection, inline HITL replies, `READY_FOR_REVIEW` diff review & Approve/Land (`ff` / `no-ff`), budget/pricing governance, lock/worktree operations, platform introspection, and hybrid memory administration. Non-loopback bindings require `WINTERMUTE_WEB_TOKEN`.
 
 ---
@@ -82,8 +82,8 @@ just wintermute sessions approve task_abc123 --strategy ff
 just wintermute sessions delete task_abc123
 
 # Start the Web Mission Control & Admin server (default 127.0.0.1:8420)
-just wintermute serve
-WINTERMUTE_WEB_TOKEN="secret" just wintermute serve 0.0.0.0 8420
+just wintermute ui
+WINTERMUTE_WEB_TOKEN="secret" just wintermute ui 0.0.0.0 8420
 
 # Execute a single prompt non-interactively
 just wintermute exec "Patch CVE-2025-1234 in zlib" --domain packages --target zlib
