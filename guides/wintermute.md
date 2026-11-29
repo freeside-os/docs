@@ -41,9 +41,10 @@ Wintermute uses a clean three-tier configuration model:
 | Template | Default Domains | Stages & Behavior |
 | :--- | :--- | :--- |
 | **`package_lifecycle`** | `packages` | `scaffold_or_edit` -> `static_verify` (`pkg::verify`, `pkg::resolve`) -> `sandbox_build` (`pkg::build`) -> `troubleshoot_build` (on fail only) -> `compliance_review` -> `reverify_after_review` -> `commit` |
-| **`tdd_coding`** | `straylight`, `fstools`, `wintermute` | `write_tests` -> `implement` -> `validate_green` (`@domain_test`) -> `refactor` (with `ReviewVerdict` / diff) -> `validate_refactor` -> `commit` |
-| **`standard_change`** | `docs` | `edit` -> `review` -> `commit` |
-| **`investigation_audit`** | Explicit (`investigation_audit`) | Read-only `investigate` stage (`read_only = true`, no edits/commits) |
+| **`tdd_coding`** | `straylight`, `installer`, `fstools`, `wintermute` (`complex`) | `write_tests` (test files only) -> `implement` (dirty-worktree aware) -> `validate_green` (`@domain_test`) -> `refactor` (with `ReviewVerdict` / diff) -> `validate_refactor` -> `commit` |
+| **`standard_change`** | `docs`, plus `simple` code fixes | `implement` -> `validate_1` (`@domain_test`) -> `refactor` -> `validate_2` -> `commit` |
+| **`verify_and_commit`** | Recovery (`verify_and_commit`) | `validate_existing` (`@domain_test`) -> `troubleshoot_existing` (on fail) -> `review` -> `validate_after_review` -> `commit` (lands pre-existing uncommitted worktree edits without `require_file_edits` deadlocks) |
+| **`investigation_audit`** | Explicit (`investigation_audit`) | Read-only `research` -> `synthesize` stages (`read_only = true`, no edits/commits) |
 
 A work unit **cannot** commit if files were modified after the last passing `GATE` stage, guaranteeing verified commits.
 
