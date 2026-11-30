@@ -1,3 +1,11 @@
+---
+layout: default
+title: System Architecture
+parent: Specifications
+nav_order: 1
+description: High-level system design, filesystem layout, and boot flow for Freeside OS.
+---
+
 # Freeside OS: System Architecture Specification
 
 ## 1. Executive Summary & Philosophy

@@ -2,7 +2,7 @@
 
 Welcome to the central documentation repository for **Freeside OS**—a next-generation, independent Linux distribution engineered for resilience, absolute predictability, and zero-maintenance overhead.
 
-This repository (`docs`) is the single source of truth for the system's architectural blueprints, development workflows, packaging guidelines, and data contract schemas.
+Browse the published documentation site at **[https://freeside-os.github.io/docs/](https://freeside-os.github.io/docs/)**, or start from [index.md](index.md). This repository (`docs`) is the single source of truth for the system's architectural blueprints, development workflows, packaging guidelines, and data contract schemas.
 
 ---
 
@@ -30,27 +30,29 @@ Freeside OS is structured using a multi-repository workspace layout:
 
 ## 2. Documentation Directory Structure
 
-The documentation is organized logically into **Specifications** (architectural rules), **Guides** (step-by-step developer manuals), **Reference** (schemas and profile catalogs), **FLIPs** (Freeside Language & Enhancement Proposals), and **Ideation**.
+The documentation is organized into **[Guides](guides/index.md)** (step-by-step developer manuals), **[Specifications](specifications/index.md)** (architectural rules), **[Reference](reference/index.md)** (schemas and profile catalogs), **[FLIPs](flips/index.md)** (Freeside Linux Improvement Proposals), and **[Vision & Ideation](ideation/index.md)**.
 
-### A. Specifications
+### A. Guides
+*   **[Local Development](guides/local_development.md)**: Explains workspace checkouts, compiling the bootstrap sandbox, building `straylight`, `fstools`, and `installer`, building packages locally, running subproject test suites, and booting in QEMU.
+*   **[Packaging Guide](guides/packaging_guide.md)**: A developer's manual on how to write package metadata manifests (`package.manifest` in TOML) and build recipes (`package.justfile` using Just).
+*   **[Building Live Images](guides/live_image_build.md)**: Details building the hybrid SquashFS Live ISO via `fstools image build` (`just live::build`) and booting/installing in QEMU (`just live::run`, `just live::boot-system`, `just live::update-uki`).
+*   **[Customizing the Initrd](guides/customizing_initrd.md)**: Explains how `fstools initrd` constructs hermetic CPIO archives and how to customize early boot packages and UKIs.
+*   **[Wintermute AI Harness](guides/wintermute.md)**: Operational guide for configuring `.env`, running interactive REPL (`just wintermute chat`) and non-interactive `exec` workflows, and inspecting pipelines, pricing, and hybrid memory.
+
+### B. Specifications
 *   **[System Architecture](specifications/system_architecture.md)**: Details the filesystem layout, Btrfs subvolumes, OverlayFS overlays, UKI boot protocol, and the transactional Btrfs update and rollback mechanics.
-*   **[Package Management & Deployment](specifications/package_management.md)**: Specifies the Straylight CLI/Daemon model, Unix socket peer authorization, differential package installation (`straylight install-pkg`), the ingestion pipeline, and the Wintermute curator test loop.
 *   **[Bootstrapping & Sandbox](specifications/bootstrapping_sandbox.md)**: Outlines Stage 0/1 compilation phases, topological sorting of packages inside Docker Alpine, host rootfs assembly (`fstools sandbox build`), and Straylight container execution.
-*   **[Simstim Developer Sandboxes](specifications/simstim_architecture.md)**: Specifies the declarative developer workstation subsystem, directory-based configuration (`.simstim`), Btrfs-backed snapshot lifecycle phases, host-guest UID/GID mapping, PTY terminal multiplexing, graphics/GPU forwarding, and nested rootless container virtualization.
+*   **[Package Management](specifications/package_management.md)**: Specifies the Straylight CLI/Daemon model, Unix socket peer authorization, differential package installation (`straylight install-pkg`), the ingestion pipeline, and the Wintermute curator test loop.
+*   **[Simstim Architecture](specifications/simstim_architecture.md)**: Specifies the declarative developer workstation subsystem, directory-based configuration (`.simstim`), Btrfs-backed snapshot lifecycle phases, host-guest UID/GID mapping, PTY terminal multiplexing, graphics/GPU forwarding, and nested rootless container virtualization.
 *   **[Wintermute Architecture](specifications/wintermute_architecture.md)**: Specifies the Pragmatic Hexagonal architecture, Google Antigravity SDK policies/hooks, stage-gate pipeline engine, `just` AST tool synthesis, and unified SQLite + hybrid memory storage.
 
-### B. Guides
-*   **[Package Packaging Guide](guides/packaging_guide.md)**: A developer's manual on how to write package metadata manifests (`package.manifest` in TOML) and build recipes (`package.justfile` using Just).
-*   **[Local Development Guide](guides/local_development.md)**: Explains workspace checkouts, compiling the bootstrap sandbox, building `straylight`, `fstools`, and `installer`, building packages locally, running subproject test suites, and booting in QEMU.
-*   **[Live Image Build & Boot Guide](guides/live_image_build.md)**: Details building the hybrid SquashFS Live ISO via `fstools image build` (`just live::build`) and booting/installing in QEMU (`just live::run`, `just live::boot-system`, `just live::update-uki`).
-*   **[Customizing Early Userspace (Initramfs & UKI)](guides/customizing_initrd.md)**: Explains how `fstools initrd` constructs hermetic CPIO archives and how to customize early boot packages and UKIs.
-*   **[Wintermute Platform Guide](guides/wintermute.md)**: Operational guide for configuring `.env`, running interactive REPL (`just wintermute chat`) and non-interactive `exec` workflows, and inspecting pipelines, pricing, and hybrid memory.
-
 ### C. Reference
-*   **[System Profiles & Package Registry](reference/profiles_registry.md)**: Maps profile inheritance (`bootstrap` -> `builder` -> `server` -> `desktop`) and catalog lists of packages per group.
-*   **[Configuration & Metadata Schemas](reference/file_schemas.md)**: Standard schemas for manifests (`package.manifest`, `packages.toml`, `tree.toml`, `channel.toml`, `trees/<tree_hash>.toml`, and `files.toml`).
+*   **[Profiles Registry](reference/profiles_registry.md)**: Maps profile inheritance (`bootstrap` -> `builder` -> `server` -> `desktop`) and catalog lists of packages per group.
+*   **[File Schemas](reference/file_schemas.md)**: Standard schemas for manifests (`package.manifest`, `packages.toml`, `tree.toml`, `channel.toml`, `trees/<tree_hash>.toml`, and `files.toml`).
 
-### D. FLIPs & Ideation
-*   **[FLIP-0000: Proposal Template](flips/FLIP-0000-template.md)**: Standard template for Freeside enhancement proposals.
+### D. FLIPs
 *   **[FLIP-0001: Discoverable Partitions Specification (DPS)](flips/FLIP-0001-discoverable-partitions-spec.md)**: Zero-config early boot using systemd GPT auto-discovery (`root=gpt-auto`) and `@usr_gen0` default Btrfs subvolumes.
+*   **[FLIP-0000: Proposal Template](flips/FLIP-0000-template.md)**: Standard template for Freeside enhancement proposals.
+
+### E. Vision & Ideation
 *   **[Wintermute Platform Vision](ideation/wintermute_platform_vision.md)**: Long-term architectural vision for Wintermute as an autonomous OS engineering harness.

@@ -1,677 +1,756 @@
-# **Simstim: Declarative Developer Sandboxes**
+---
+layout: default
+title: Simstim Architecture
+parent: Specifications
+nav_order: 4
+description: Declarative developer workstation subsystem, Btrfs snapshot lifecycle, UID/GID mapping, PTY multiplexing, and nested Podman virtualization.
+---
+
+# Simstim: Declarative Developer Sandboxes
 
 Simstim is Freeside OS's native developer workstation subsystem. It maps lightweight, user-defined OCI runtime contexts directly onto our pristine, secure, and immutable musl-libc host.
 
-Instead of silently polluting the host or forcing global runtime overrides, Simstim uses a localized, explicit design: developers opt into their runtimes via a .simstim configuration file, and jump into their workspaces using a fast CLI utility (simstim enter).
+Instead of silently polluting the host or forcing global runtime overrides, Simstim uses a localized, explicit design: developers opt into their runtimes via a `.simstim` configuration file, and jump into their workspaces using a fast CLI utility (`simstim enter`).
 
-## **1\. The Architectural Challenge: The "Musl Wall"**
+## 1. The Architectural Challenge: The "Musl Wall"
 
 Freeside’s bare-metal host is engineered with a pure musl-libc toolchain to keep the base system stateless, highly stable, and free from corporate dynamic library bloat. However, modern development workflows present a major friction point:
 
-* **Hardcoded Linkers:** Standard upstream precompiled language runtimes (Node.js, Python, Rust, Go) downloaded by package managers like mise are statically linked against glibc pathways (e.g., expecting /lib64/ld-linux-x86-64.so.2 to exist).  
-* **The Crash:** Attempting to execute these binaries on a pure musl host results in an immediate crash.  
+* **Hardcoded Linkers:** Standard upstream precompiled language runtimes (Node.js, Python, Rust, Go) downloaded by package managers like `mise` are statically linked against glibc pathways (e.g., expecting `/lib64/ld-linux-x86-64.so.2` to exist).
+* **The Crash:** Attempting to execute these binaries on a pure musl host results in an immediate crash.
 * **The Solution:** Simstim isolates these workflows within native, containerized environments. It bind-mounts your project code and home directory so you can compile and execute software exactly as you would on a standard glibc distribution, while keeping your bare-metal OS completely untouched.
 
-## **2\. Directory-Based Declarative Configuration (.simstim)**
+## 2. Directory-Based Declarative Configuration (`.simstim`)
 
-Each project workspace declares its runtime environment using a simple, human-readable .simstim file written in TOML. This file dictates which base OCI/Docker image to leverage for compilation and runtime, alongside any project-specific system packages, networking ports, and graphic bridges.
+Each project workspace declares its runtime environment using a simple, human-readable `.simstim` file written in TOML. This file dictates which base OCI/Docker image to leverage for compilation and runtime, alongside any project-specific system packages, networking ports, and graphic bridges.
 
-### **Example .simstim Configuration**
+### Example `.simstim` Configuration
 
 Developers configure their environment by uncommenting their target distribution or supplying their own custom-built container image:
 
-\# .simstim \- Freeside Developer Sandbox Environment Config  
-\# Initialize this template using 'simstim init'
+```toml
+# .simstim - Freeside Developer Sandbox Environment Config
+# Initialize this template using 'simstim init'
 
-\# Choose your development target runtime (only one image can be active)
+# Choose your development target runtime (only one image can be active)
 
-\# \--- Arch Linux (Default, bleeding edge) \---  
-image \= "docker.io/library/archlinux:latest"
+# --- Arch Linux (Default, bleeding edge) ---
+image = "docker.io/library/archlinux:latest"
 
-\# \--- Fedora Workstation (Standard enterprise-friendly toolchains) \---  
-\# image \= "registry.fedoraproject.org/fedora:40"
+# --- Fedora Workstation (Standard enterprise-friendly toolchains) ---
+# image = "registry.fedoraproject.org/fedora:40"
 
-\# \--- Ubuntu LTS (Ideal for legacy LTS node deployments) \---  
-\# image \= "docker.io/library/ubuntu:24.04"
+# --- Ubuntu LTS (Ideal for legacy LTS node deployments) ---
+# image = "docker.io/library/ubuntu:24.04"
 
-\# \--- Custom/Corporate Internal Dev Image \---  
-\# image \= "registry.internal.net/engineering/glibc-dev-base:v2"
+# --- Custom/Corporate Internal Dev Image ---
+# image = "registry.internal.net/engineering/glibc-dev-base:v2"
 
-\# \--- Custom Workspace Packages \---  
-\# System-level packages required specifically for this project's sandbox.  
-\# These will be fetched and cached inside the workspace-specific snapshot.  
-packages \= \["neovim", "tmux", "postgresql-client", "clang", "cmake"\]
+# --- Custom Workspace Packages ---
+# System-level packages required specifically for this project's sandbox.
+# These will be fetched and cached inside the workspace-specific snapshot.
+packages = ["neovim", "tmux", "postgresql-client", "clang", "cmake"]
 
-\# \--- Custom Network Ports & GUI \---  
-\# ports \= \["8080:8080", "5432:5432"\] \# Fallback TCP port-forwarding to host interface (optional)  
-\# gui \= true                         \# Exposes Wayland/X11 sockets for nested GUI apps (optional)
+# --- Custom Network Ports & GUI ---
+# ports = ["8080:8080", "5432:5432"] # Fallback TCP port-forwarding to host interface (optional)
+# gui = true                         # Exposes Wayland/X11 sockets for nested GUI apps (optional)
 
-\[mounts\]  
-\# Optionally expose extra host folders to the sandbox (outside $HOME)  
-\# "/srv/data" \= "/srv/data"
+[mounts]
+# Optionally expose extra host folders to the sandbox (outside $HOME)
+# "/srv/data" = "/srv/data"
 
-\[env\]  
-\# Override environment variables specifically within this sandbox shell  
-CC \= "clang"  
-CXX \= "clang++"
+[env]
+# Override environment variables specifically within this sandbox shell
+CC = "clang"
+CXX = "clang++"
 
-\[mise\]  
-\# Control automatic mise behavior on enter  
-auto\_activate \= true  
-auto\_install \= true
+[mise]
+# Control automatic mise behavior on enter
+auto_activate = true
+auto_install = true
+```
 
-## **3\. The Path-Traversal Resolution Algorithm**
+## 3. The Path-Traversal Resolution Algorithm
 
-When a developer triggers a command inside a directory, Simstim locates the configuration context by looking upward recursively. This allows developers to organize complex multi-repository projects underneath a single root-level .simstim configuration without needing to duplicate state files.
+When a developer triggers a command inside a directory, Simstim locates the configuration context by looking upward recursively. This allows developers to organize complex multi-repository projects underneath a single root-level `.simstim` configuration without needing to duplicate state files.
 
-/home/case/src/  
-├── .simstim                   \<-- Root config found and executed\!  
-└── billing-api/  
-    ├── src/  
-    │   └── main.rs            \<-- Developer runs \`simstim enter\` here  
+```text
+/home/case/src/
+├── .simstim                   <-- Root config found and executed!
+└── billing-api/
+    ├── src/
+    │   └── main.rs            <-- Developer runs `simstim enter` here
     └── Cargo.toml
+```
 
-### **Traversal Flow:**
+### Traversal Flow
 
-1. Simstim begins its search for .simstim in the current working directory ($PWD).  
-2. If .simstim is found, the lookup immediately succeeds, and parsing begins.  
-3. If not found, Simstim climbs to the parent directory (../).  
-4. **Upward-Only Restriction:** The search recursively continues up to / (system root). Under no circumstances does Simstim scan downwards into subdirectory trees.  
-5. **Lookup Failure:** If the root directory is reached without finding a .simstim file, the command terminates with a clear, descriptive error and scaffolds an action plan:  
-   error: No .simstim configuration file found in this directory or any parent directories.
+1. Simstim begins its search for `.simstim` in the current working directory (`$PWD`).
+2. If `.simstim` is found, the lookup immediately succeeds, and parsing begins.
+3. If not found, Simstim climbs to the parent directory (`../`).
+4. **Upward-Only Restriction:** The search recursively continues up to `/` (system root). Under no circumstances does Simstim scan downwards into subdirectory trees.
+5. **Lookup Failure:** If the root directory is reached without finding a `.simstim` file, the command terminates with a clear, descriptive error and scaffolds an action plan:
 
-   To initialize a new developer workspace in this path, run:  
-       simstim init
+```text
+error: No .simstim configuration file found in this directory or any parent directories.
 
-## **4\. Operator Commands & UX (The CLI)**
+To initialize a new developer workspace in this path, run:
+    simstim init
+```
 
-The simstim client workspace program is a fast, ergonomic tool written in Rust that manages workspace boundaries, setups, and interactive entries.
+## 4. Operator Commands & UX (The CLI)
 
-                                \[User executes command\]  
-                                           |  
-                                           v  
-                              /-------------------------\\  
-                             \< Is .simstim config found? \>  
-                              \\-------------------------/  
-                                           |  
-                    \+----------------------+----------------------+  
-                    | Yes                                         | No  
-                    v                                             v  
-       /-------------------------\\                        \[Print error & exit\]  
-      \<  Is workspace activated?  \>  
-       \\-------------------------/  
-                    |  
-          \+---------+---------+  
-          | Yes               | No  
-          v                   v  
-   \[Connect directly to   \[Trigger background activation\]  
-    shared guest socket\]              |  
-                              \[Start systemd-nspawn\]  
-                                      |  
-                              \[Launch guest-agent\]  
-                                      |  
-                              \[Connect to guest socket\]
+The `simstim` client workspace program is a fast, ergonomic tool written in Rust that manages workspace boundaries, setups, and interactive entries.
 
-### **Command Matrix**
+```text
+                               [User executes command]
+                                          |
+                                          v
+                             /-------------------------\
+                            < Is .simstim config found? >
+                             \-------------------------/
+                                          |
+                   +----------------------+----------------------+
+                   | Yes                                         | No
+                   v                                             v
+      /-------------------------\                        [Print error & exit]
+     <  Is workspace activated?  >
+      \-------------------------/
+                   |
+         +---------+---------+
+         | Yes               | No
+         v                   v
+  [Connect directly to   [Trigger background activation]
+   shared guest socket]              |
+                             [Start systemd-nspawn]
+                                     |
+                             [Launch guest-agent]
+                                     |
+                             [Connect to guest socket]
+```
+
+### Command Matrix
 
 | Command | Arguments / Flags | Privilege | Operational Role |
-| :---- | :---- | :---- | :---- |
-| simstim init | None | Unprivileged | Scaffolds a pre-populated .simstim configuration file in the current working directory, commenting out popular OCI bases. |
-| simstim activate | None | Unprivileged | Instructs simstimd to construct snapshots, boot the background container workspace, and launch the guest multiplexer agent. Returns immediately. |
-| simstim enter | \[cmd\] | Unprivileged | Connects directly to the active guest agent. If the container is inactive, it implicitly triggers activate before launching the interactive guest shell. |
-| simstim stop | None | Unprivileged | Connects to the guest agent and issues a graceful teardown command, exiting all active sessions and container processes. |
-| simstim kill | None | Unprivileged | Bypasses the guest agent completely. Instructs host-level simstimd to forcefully terminate the container process tree immediately. |
-| simstim snapshot | create \<tag\>, list, restore \<tag\>, delete \<tag\> | Unprivileged | Manages manual, named workspace checkpoints utilizing raw Btrfs subvolume clones. |
-| simstim gc | \--dry-run, \--force | Unprivileged | Scans and garbage collects stale, unreferenced Btrfs workspace snapshots and cache blocks. |
+| :--- | :--- | :--- | :--- |
+| `simstim init` | None | Unprivileged | Scaffolds a pre-populated `.simstim` configuration file in the current working directory, commenting out popular OCI bases. |
+| `simstim activate` | None | Unprivileged | Instructs `simstimd` to construct snapshots, boot the background container workspace, and launch the guest multiplexer agent. Returns immediately. |
+| `simstim enter` | `[cmd]` | Unprivileged | Connects directly to the active guest agent. If the container is inactive, it implicitly triggers `activate` before launching the interactive guest shell. |
+| `simstim stop` | None | Unprivileged | Connects to the guest agent and issues a graceful teardown command, exiting all active sessions and container processes. |
+| `simstim kill` | None | Unprivileged | Bypasses the guest agent completely. Instructs host-level `simstimd` to forcefully terminate the container process tree immediately. |
+| `simstim snapshot` | `create <tag>`, `list`, `restore <tag>`, `delete <tag>` | Unprivileged | Manages manual, named workspace checkpoints utilizing raw Btrfs subvolume clones. |
+| `simstim gc` | `--dry-run`, `--force` | Unprivileged | Scans and garbage collects stale, unreferenced Btrfs workspace snapshots and cache blocks. |
 
-### **Interactive Shell Integration**
+### Interactive Shell Integration
 
 To make using Simstim feel natural, operators can query shell integrations to generate standard completions and shell shortcuts:
 
-\# Generate fish shell completions  
-simstim shell completion \--fish \> \~/.config/fish/completions/simstim.fish
+```bash
+# Generate fish shell completions
+simstim shell completion --fish > ~/.config/fish/completions/simstim.fish
 
-\# Generate shell hooks to simplify workspace transitions  
-simstim shell hooks \--fish | source
+# Generate shell hooks to simplify workspace transitions
+simstim shell hooks --fish | source
+```
 
-Using the hook, typing simstim without parameters inside a configured workspace will intelligently expand to simstim enter, dropping you into your glibc compiler shell instantly.
+Using the hook, typing `simstim` without parameters inside a configured workspace will intelligently expand to `simstim enter`, dropping you into your glibc compiler shell instantly.
 
-## **5\. Under the Hood: Lifecycle and Boot Optimization**
+## 5. Under the Hood: Lifecycle and Boot Optimization
 
 To achieve real-time response speeds (![][image1]) while supporting custom developer setups, Simstim organizes sandboxes using a three-tier Btrfs subvolume hierarchy.
 
-\+--------------------------------------------------------------+  
-|             LAYER 1: Immutable OCI Base Template             |  
-|          /var/cache/simstim/bases/\[base\_image\_hash\]          |  
-\+------------------------------+-------------------------------+  
-                               |  
-                               | (Btrfs CoW Snapshot)  
-                               v  
-\+--------------------------------------------------------------+  
-|            LAYER 2: Durable Workspace Snapshot               |  
-|            /var/cache/simstim/workspaces/\[ws\_hash\]           |  
-|  \- Bootstrapped Shells, Git, & Local \`.simstim\` packages    |  
-\+------------------------------+-------------------------------+  
-                               |  
-                               | (Btrfs CoW Snapshot)  
-                               v  
-\+--------------------------------------------------------------+  
-|            LAYER 3: Transient Runtime Container              |  
-|          /run/simstim/active/$USER/\[project\_hash\]            |  
-|  \- Ephemeral runtime modifications, destroyed on session exit|  
-\+--------------------------------------------------------------+
+```text
++--------------------------------------------------------------+
+|             LAYER 1: Immutable OCI Base Template             |
+|          /var/cache/simstim/bases/[base_image_hash]          |
++------------------------------+-------------------------------+
+                               |
+                               | (Btrfs CoW Snapshot)
+                               v
++--------------------------------------------------------------+
+|            LAYER 2: Durable Workspace Snapshot               |
+|            /var/cache/simstim/workspaces/[ws_hash]           |
+|  - Bootstrapped Shells, Git, & Local `.simstim` packages     |
++------------------------------+-------------------------------+
+                               |
+                               | (Btrfs CoW Snapshot)
+                               v
++--------------------------------------------------------------+
+|            LAYER 3: Transient Runtime Container              |
+|          /run/simstim/active/$USER/[project_hash]            |
+|  - Ephemeral runtime modifications, destroyed on session exit|
++--------------------------------------------------------------+
+```
 
-### **Phase 1: The Initial Image Import (Layer 1 Base)**
+### Phase 1: The Initial Image Import (Layer 1 Base)
 
-When simstim activate or enter is first invoked, Simstim pulls the requested upstream OCI/Docker layer (e.g., archlinux:latest) and unpacks it into a read-only base template: /var/cache/simstim/bases/\[base\_image\_hash\].
+When `simstim activate` or `enter` is first invoked, Simstim pulls the requested upstream OCI/Docker layer (e.g., `archlinux:latest`) and unpacks it into a read-only base template: `/var/cache/simstim/bases/[base_image_hash]`.
 
-### **Phase 2: Workspace Hydration & Commit (Layer 2 Workspace)**
+### Phase 2: Workspace Hydration & Commit (Layer 2 Workspace)
 
 Before booting the interactive session, Simstim determines if a durable **Layer-2 Workspace Snapshot** exists for this configuration. If missing:
 
-1. Simstim creates a temporary Btrfs subvolume from the Layer-1 Base.  
-2. It initializes our guest hydration hooks: installs the operator's shell, basic extraction tools, git, and any custom system requirements declared under packages in .simstim.  
-3. It triggers mise install inside this layer to pre-warm any local mise.toml runtime configurations.  
-4. Once completed, Simstim freezes this subvolume as a **durable, read-only parent Layer-2 snapshot** at /var/cache/simstim/workspaces/\[ws\_hash\]. This survives system reboots and remains persistent.
+1. Simstim creates a temporary Btrfs subvolume from the Layer-1 Base.
+2. It initializes our guest hydration hooks: installs the operator's shell, basic extraction tools, `git`, and any custom system requirements declared under `packages` in `.simstim`.
+3. It triggers `mise install` inside this layer to pre-warm any local `mise.toml` runtime configurations.
+4. Once completed, Simstim freezes this subvolume as a **durable, read-only parent Layer-2 snapshot** at `/var/cache/simstim/workspaces/[ws_hash]`. This survives system reboots and remains persistent.
 
-### **Phase 3: Ephemeral Runtime Boot (Layer 3 Run)**
+### Phase 3: Ephemeral Runtime Boot (Layer 3 Run)
 
-For every subsequent activation of the sandbox, Simstim performs an instantaneous Btrfs CoW snapshot of the durable Layer-2 workspace snapshot into /run/simstim/active/$USER/\[project\_hash\].
+For every subsequent activation of the sandbox, Simstim performs an instantaneous Btrfs CoW snapshot of the durable Layer-2 workspace snapshot into `/run/simstim/active/$USER/[project_hash]`.
 
-* Spawns systemd-nspawn with $HOME and /etc/resolv.conf bind-mounts.  
-* The shell launches in under ![][image2].  
+* Spawns `systemd-nspawn` with `$HOME` and `/etc/resolv.conf` bind-mounts.
+* The shell launches in under ![][image2].
 * On session exit or stop, the Layer-3 transient layer is completely discarded. The durable Layer-2 parent remains fully optimized and cached on disk.
 
-## **6\. Shared System-Level Mise Cache & Automatic Activation**
+## 6. Shared System-Level Mise Cache & Automatic Activation
 
 To prevent developers from downloading duplicate glibc compilers, language runtimes, and dependencies across separate workspace container lifecycles, Simstim integrates a system-level caching pipeline coupled with automated on-entry environment hydration.
 
-### **A. The Global Host-Guest Shared Cache Bind**
+### A. The Global Host-Guest Shared Cache Bind
 
-Without a unified cache, if a developer spins up three separate Simstim sandboxes targeting different directories (e.g., using different Arch Linux snapshots), running mise install node@22 inside each would download the Node.js runtime three distinct times.
+Without a unified cache, if a developer spins up three separate Simstim sandboxes targeting different directories (e.g., using different Arch Linux snapshots), running `mise install node@22` inside each would download the Node.js runtime three distinct times.
 
 To solve this, Simstim mounts a structured, shared volume onto the container at runtime:
 
-HOST STORAGE                                              SIMSTIM CONTAINER  
-/var/cache/simstim/shared-mise/  \======================\>  /home/$USER/.cache/mise/  
-   ├── downloads/                                            ├── downloads/  
-   ├── installs/                                             ├── installs/  
+```text
+HOST STORAGE                                              SIMSTIM CONTAINER
+/var/cache/simstim/shared-mise/  ======================>  /home/$USER/.cache/mise/
+   ├── downloads/                                            ├── downloads/
+   ├── installs/                                             ├── installs/
    └── shims/                                                └── shims/
+```
 
-1. **Host Allocation:** The host allocates a shared path at /var/cache/simstim/shared-mise/ structured to map directly to mise's standard layout.  
-2. **Dynamic User Isolation:** To avoid ownership collision and file lock contention, user-specific subdirectories are generated underneath the shared cache folder, sharing downloaded source files while compiling distinct target paths.  
-3. **Execution Flags:** During systemd-nspawn execution, the orchestrator appends:  
-   \--bind-user=$USER:/var/cache/simstim/shared-mise:/home/$USER/.cache/mise
+1. **Host Allocation:** The host allocates a shared path at `/var/cache/simstim/shared-mise/` structured to map directly to `mise`'s standard layout.
+2. **Dynamic User Isolation:** To avoid ownership collision and file lock contention, user-specific subdirectories are generated underneath the shared cache folder, sharing downloaded source files while compiling distinct target paths.
+3. **Execution Flags:** During `systemd-nspawn` execution, the orchestrator appends:
+   `--bind-user=$USER:/var/cache/simstim/shared-mise:/home/$USER/.cache/mise`
 
-   This transparently substitutes the local sandbox container's .cache/mise with the high-speed, persistent, host-managed storage backend.
+   This transparently substitutes the local sandbox container's `.cache/mise` with the high-speed, persistent, host-managed storage backend.
 
-### **B. Declarative Directory Detection (Automated Hydration)**
+### B. Declarative Directory Detection (Automated Hydration)
 
-Freeside operators expect instant feedback. When you jump into a simstim shell, you want your active toolchains resolved and injected before your prompt renders.
+Freeside operators expect instant feedback. When you jump into a `simstim` shell, you want your active toolchains resolved and injected before your prompt renders.
 
 Simstim implements an automated scanning hook on startup:
 
-\[simstim enter\]  
-       |  
-       v  
-Check directory & parents for:  
-  \- mise.toml  
-  \- .mise.toml  
-  \- mise.local.toml  
-       |  
-       \+------(Found)-------\> Bind-mount shared cache /var/cache/simstim/shared-mise  
-       |                      Run: \`mise install \--yes\` (checks shared cache first)  
-       |                      Export: Active paths injected into guest PATH  
-       v  
+```text
+[simstim enter]
+       |
+       v
+Check directory & parents for:
+  - mise.toml
+  - .mise.toml
+  - mise.local.toml
+       |
+       +------(Found)-------> Bind-mount shared cache /var/cache/simstim/shared-mise
+       |                      Run: `mise install --yes` (checks shared cache first)
+       |                      Export: Active paths injected into guest PATH
+       v
 Launch Guest Shell (fish/bash/zsh)
+```
 
-1. **Scan Phase:** Immediately after locating the project's .simstim file via the Upward Traversal Algorithm, the cli checks for the existence of mise manifest files (mise.toml, .mise.toml, or mise.local.toml) in the current directory tree.  
-2. **Warm-up/Install Phase:** If auto\_install \= true is set in .simstim, Simstim invokes an ephemerally-contained mise install \--yes context prior to handing control to the interactive guest shell.  
-   * If the required compiler version (e.g., Python 3.12.3) already resides in the shared system-level cache, it is loaded instantaneously (in ![][image3]).  
-   * If missing, it downloads it securely once, storing it directly back into the persistent host-wide cache cache.  
-3. **Shim/Path Injection:** Once hydrated, Simstim hooks mise env or auto-populates the container shell environment variables with the required /home/$USER/.cache/mise/shims paths, ensuring the target shell drops the developer directly into a fully active, fully functional runtime environment instantly.
+1. **Scan Phase:** Immediately after locating the project's `.simstim` file via the Upward Traversal Algorithm, the CLI checks for the existence of mise manifest files (`mise.toml`, `.mise.toml`, or `mise.local.toml`) in the current directory tree.
+2. **Warm-up/Install Phase:** If `auto_install = true` is set in `.simstim`, Simstim invokes an ephemerally-contained `mise install --yes` context prior to handing control to the interactive guest shell.
+   * If the required compiler version (e.g., Python 3.12.3) already resides in the shared system-level cache, it is loaded instantaneously (in ![][image3]).
+   * If missing, it downloads it securely once, storing it directly back into the persistent host-wide cache.
+3. **Shim/Path Injection:** Once hydrated, Simstim hooks `mise env` or auto-populates the container shell environment variables with the required `/home/$USER/.cache/mise/shims` paths, ensuring the target shell drops the developer directly into a fully active, fully functional runtime environment instantly.
 
-## **7\. The Seamless Environment: Guest Bootstrap & Hydration Essentials**
+## 7. The Seamless Environment: Guest Bootstrap & Hydration Essentials
 
-Mounting directories is only half the battle. If a developer runs simstim enter and drops into an environment lacking their default shell, cryptographic credentials, and file extraction utilities, the system will feel broken.
+Mounting directories is only half the battle. If a developer runs `simstim enter` and drops into an environment lacking their default shell, cryptographic credentials, and file extraction utilities, the system will feel broken.
 
 Simstim runs a headless **Guest Hydration Engine** on the container's first boot to prepare a standardized developer blueprint.
 
-### **A. Static Tool Injection (The Rust/Musl Superpower)**
+### A. Static Tool Injection (The Rust/Musl Superpower)
 
-We do not download or install mise inside the container using the guest’s package manager. Because the host version of mise is built as a statically linked musl binary on Freeside, **it has no dynamic link-time dependencies**.
+We do not download or install `mise` inside the container using the guest’s package manager. Because the host version of `mise` is built as a statically linked musl binary on Freeside, **it has no dynamic link-time dependencies**.
 
 We leverage this architectural trait by bind-mounting the host's static binaries directly into the sandbox namespace at runtime:
 
-* **Mise Binary Passthrough:** We bind-mount /usr/bin/mise (host) to /usr/bin/mise (guest, read-only). It runs perfectly inside Arch, Fedora, or Ubuntu containers without compiling a separate glibc target.  
-* **Straylight CLI Passthrough:** /usr/bin/straylight is similarly mounted, allowing developers to execute package operations or build recipes inside their workspace.
+* **Mise Binary Passthrough:** We bind-mount `/usr/bin/mise` (host) to `/usr/bin/mise` (guest, read-only). It runs perfectly inside Arch, Fedora, or Ubuntu containers without compiling a separate glibc target.
+* **Straylight CLI Passthrough:** `/usr/bin/straylight` is similarly mounted, allowing developers to execute package operations or build recipes inside their workspace.
 
-### **B. Host-Shell Mirroring & Resolution**
+### B. Host-Shell Mirroring & Resolution
 
-Developers expect their custom terminal environments (such as custom prompts, aliases, and completions) to follow them. Simstim reads the operator's active shell on the host via getpwuid (e.g., /usr/bin/fish).
+Developers expect their custom terminal environments (such as custom prompts, aliases, and completions) to follow them. Simstim reads the operator's active shell on the host via `getpwuid` (e.g., `/usr/bin/fish`).
 
 To prevent shell initialization errors:
 
-1. **The Check:** Simstim verifies if the host's default shell executable is present at the corresponding path inside the container rootfs.  
-2. **Auto-Installation:** If missing, Simstim intercepts the boot flow and executes an automated headless package installation targeting the base OCI.  
-   * **Arch Linux:** pacman \-Sy \--noconfirm fish  
-   * **Fedora:** dnf install \-y fish  
-   * **Ubuntu:** apt-get update && apt-get install \-y fish  
-3. **Graceful Fallback:** If the network is unavailable or package databases fail to synchronize, Simstim prints a warnings and drops back to standard /bin/bash or /bin/sh to guarantee shell availability.
+1. **The Check:** Simstim verifies if the host's default shell executable is present at the corresponding path inside the container rootfs.
+2. **Auto-Installation:** If missing, Simstim intercepts the boot flow and executes an automated headless package installation targeting the base OCI:
+   * **Arch Linux:** `pacman -Sy --noconfirm fish`
+   * **Fedora:** `dnf install -y fish`
+   * **Ubuntu:** `apt-get update && apt-get install -y fish`
+3. **Graceful Fallback:** If the network is unavailable or package databases fail to synchronize, Simstim prints a warning and drops back to standard `/bin/bash` or `/bin/sh` to guarantee shell availability.
 
-### **C. The Base Developer Utility Blueprint**
+### C. The Base Developer Utility Blueprint
 
 For modern web and software development, the environment requires a core group of foundational tools to support extraction, communication, and compiler toolchains. Simstim ensures the base container is populated with these essentials on first startup:
 
-                  \+-----------------------------------+  
-                  |      Simstim First Boot Hook      |  
-                  \+-----------------+-----------------+  
-                                    |  
-                                    v  
-                    Verify Guest Workspace Package Set:  
-                    \- git (for repository management)  
-                    \- openssh / gnupg (for secure transport)  
-                    \- tar / xz / unzip / gzip (for extraction)  
-                    \- make / patch (fallback runtime compilation)  
-                    \- ca-certificates (trust stores)  
-                                    |  
-                   \+----------------+----------------+  
-                   | Missing?                        | All Present  
-                   v                                 v  
-        Invoke Guest Package Manager            Inject user's host shell  
+```text
+                  +-----------------------------------+
+                  |      Simstim First Boot Hook      |
+                  +-----------------+-----------------+
+                                    |
+                                    v
+                    Verify Guest Workspace Package Set:
+                    - git (for repository management)
+                    - openssh / gnupg (for secure transport)
+                    - tar / xz / unzip / gzip (for extraction)
+                    - make / patch (fallback runtime compilation)
+                    - ca-certificates (trust stores)
+                                    |
+                   +----------------+----------------+
+                   | Missing?                        | All Present
+                   v                                 v
+        Invoke Guest Package Manager            Inject user's host shell
         to headless-install packages            & launch interactive tty
+```
 
-1. **Extraction Utilities:** tar, gzip, bzip2, unzip, xz, and zstd must be present. Because mise downloads zipped archives or tarballs of precompiled compilers, it depends directly on these guest utilities to unpack runtimes.  
-2. **Git Integration:** Simstim verifies git is available. It maps the host's $HOME/.gitconfig and global git attributes so user identity carries over seamlessly.  
-3. **Crypto & Credentials Forwarding:** \* **SSH Agent Forwarding:** The dynamic socket at $SSH\_AUTH\_SOCK is bind-mounted directly into the container. This allows git operations inside the container to authorize commits and fetches securely using host-managed SSH keys without ever exposing the raw private key files.  
-   * **GPG Signing:** GnuPG sockets are passed through so git commit \-S operations can sign using the host's running gpg-agent.  
-4. **Local Network Security:** The host’s dynamic /etc/resolv.conf and certificate directories are bind-mounted read-only to ensure SSL certificates (ca-certificates) trust corporate roots and secure registries out of the box.
+1. **Extraction Utilities:** `tar`, `gzip`, `bzip2`, `unzip`, `xz`, and `zstd` must be present. Because `mise` downloads zipped archives or tarballs of precompiled compilers, it depends directly on these guest utilities to unpack runtimes.
+2. **Git Integration:** Simstim verifies `git` is available. It maps the host's `$HOME/.gitconfig` and global git attributes so user identity carries over seamlessly.
+3. **Crypto & Credentials Forwarding:**
+   * **SSH Agent Forwarding:** The dynamic socket at `$SSH_AUTH_SOCK` is bind-mounted directly into the container. This allows `git` operations inside the container to authorize commits and fetches securely using host-managed SSH keys without ever exposing the raw private key files.
+   * **GPG Signing:** GnuPG sockets are passed through so `git commit -S` operations can sign using the host's running `gpg-agent`.
+4. **Local Network Security:** The host’s dynamic `/etc/resolv.conf` and certificate directories are bind-mounted read-only to ensure SSL certificates (`ca-certificates`) trust corporate roots and secure registries out of the box.
 
-## **8\. Cryptographic Addressing & Garbage Collection (GC)**
+## 8. Cryptographic Addressing & Garbage Collection (GC)
 
 Spawning specialized workspaces containing dynamic packages and pre-compiled libraries runs the risk of storage decay. Over time, projects are deleted, configurations evolve, and older snapshots linger. To maintain a clean, compact host layout, Simstim enforces a strict **Cryptographic Addressing** and **Garbage Collection** protocol.
 
-### **A. The Workspace Hashing Schema**
+### A. The Workspace Hashing Schema
 
-Durable Layer-2 Workspace subvolumes are located in /var/cache/simstim/workspaces/\[ws\_hash\]. The unique index \[ws\_hash\] is calculated deterministically based on three variables: the project path, the .simstim configuration, and the local mise manifests.
+Durable Layer-2 Workspace subvolumes are located in `/var/cache/simstim/workspaces/[ws_hash]`. The unique index `[ws_hash]` is calculated deterministically based on three variables: the project path, the `.simstim` configuration, and the local `mise` manifests.
 
-![][image4]Where:
+![][image4] Where:
 
-* ![][image5] is the normalized absolute path of the project folder root on the host filesystem.  
-* ![][image6] is the raw payload of the workspace's declarative .simstim file.  
-* ![][image7] is the raw payload of any matching active mise configuration files (mise.toml, .mise.toml, or mise.local.toml).
+* ![][image5] is the normalized absolute path of the project folder root on the host filesystem.
+* ![][image6] is the raw payload of the workspace's declarative `.simstim` file.
+* ![][image7] is the raw payload of any matching active `mise` configuration files (`mise.toml`, `.mise.toml`, or `mise.local.toml`).
 
-If a developer alters .simstim (such as adding a system package to packages \= \[...\]) or updates a language runtime version in mise.toml, **a new, separate Layer-2 workspace snapshot is built**. The older snapshot immediately becomes unreferenced by that path.
+If a developer alters `.simstim` (such as adding a system package to `packages = [...]`) or updates a language runtime version in `mise.toml`, **a new, separate Layer-2 workspace snapshot is built**. The older snapshot immediately becomes unreferenced by that path.
 
-### **B. Garbage Collection Rules**
+### B. Garbage Collection Rules
 
-Simstim indexes snapshots inside a lightweight local catalog database at /var/cache/simstim/catalog.db. This database keeps record of:
+Simstim indexes snapshots inside a lightweight local catalog database at `/var/cache/simstim/catalog.db`. This database keeps record of:
 
-* workspace\_hash (Primary Key)  
-* canonical\_project\_path  
-* created\_at  
-* last\_accessed\_at
+* `workspace_hash` (Primary Key)
+* `canonical_project_path`
+* `created_at`
+* `last_accessed_at`
 
-The garbage collection routine simstim gc evaluates and prunes the workspace cache using three distinct criteria:
+The garbage collection routine `simstim gc` evaluates and prunes the workspace cache using three distinct criteria:
 
-                          \[simstim gc triggered\]  
-                                    |  
-                                    v  
-                       Iterate cached workspaces  
-                                    |  
-            \+-----------------------+-----------------------+  
-            |                                               |  
-            v                                               v  
- \[Is project path missing?\]                       \[Is configuration stale?\]  
-            |                                               |  
-            | Yes                                           | Yes  
-            v                                               v  
- Prune Btrfs Subvolume                          If \> N historical hashes  
-                                                exist for this path, prune  
+```text
+                          [simstim gc triggered]
+                                    |
+                                    v
+                       Iterate cached workspaces
+                                    |
+            +-----------------------+-----------------------+
+            |                                               |
+            v                                               v
+ [Is project path missing?]                       [Is configuration stale?]
+            |                                               |
+            | Yes                                           | Yes
+            v                                               v
+ Prune Btrfs Subvolume                          If > N historical hashes
+                                                exist for this path, prune
                                                 the oldest unaccessed layers
+```
 
-1. **Path Integrity Sweep:** Simstim checks if the registered canonical\_project\_path still exists on the host disk. If the developer has deleted or renamed the project directory, the corresponding cached Btrfs subvolume at /var/cache/simstim/workspaces/\[ws\_hash\] is destroyed instantly.  
-2. **Stale Configuration Purging:** If multiple historical hashes exist representing the same project path (resulting from iterative configurations or changing dependencies), Simstim keeps the active hash and prunes the older, stale configurations, leaving a configurable generation margin (defaults to keeping the ![][image8] most recent builds for offline rollback).  
-3. **Least Recently Used (LRU) Eviction:** A global storage cap can be defined on the host. When total cached workspaces exceed the cap, Simstim automatically evicts the oldest subvolumes based on last\_accessed\_at timestamps.
+1. **Path Integrity Sweep:** Simstim checks if the registered `canonical_project_path` still exists on the host disk. If the developer has deleted or renamed the project directory, the corresponding cached Btrfs subvolume at `/var/cache/simstim/workspaces/[ws_hash]` is destroyed instantly.
+2. **Stale Configuration Purging:** If multiple historical hashes exist representing the same project path (resulting from iterative configurations or changing dependencies), Simstim keeps the active hash and prunes the older, stale configurations, leaving a configurable generation margin (defaults to keeping the ![][image8] most recent builds for offline rollback).
+3. **Least Recently Used (LRU) Eviction:** A global storage cap can be defined on the host. When total cached workspaces exceed the cap, Simstim automatically evicts the oldest subvolumes based on `last_accessed_at` timestamps.
 
-## **9\. Host-Guest UID Mapping and Mount Security**
+## 9. Host-Guest UID Mapping and Mount Security
 
 One of the most complex pain points in containerized local development is file permission mismatches. Standard OCI runtimes run as root or map container users to elevated sub-UID blocks (e.g., mapping container-root to host-UID 524288 via User Namespaces).
 
-If a container process writes a compilation artifact (like target/ or node\_modules/) under a mismatched UID, the host developer will experience immediate Permission Denied blocks when attempting to edit or delete those files in their local IDE.
+If a container process writes a compilation artifact (like `target/` or `node_modules/`) under a mismatched UID, the host developer will experience immediate `Permission Denied` blocks when attempting to edit or delete those files in their local IDE.
 
 To provide a flawless, integrated developer experience, Simstim enforces dynamic **Host-Guest Identity Translation** and **Namespace Coordination**.
 
-### **A. Dynamic /etc/passwd and /etc/group Generation**
+### A. Dynamic `/etc/passwd` and `/etc/group` Generation
 
-Rather than forcing standard static image configurations, when a user launches simstim enter, the client utility extracts the host environment's execution details:
+Rather than forcing standard static image configurations, when a user launches `simstim enter`, the client utility extracts the host environment's execution details:
 
-* Real numerical User ID (![][image9]) (e.g., 1000\)  
-* Real numerical Group ID (![][image10]) (e.g., 1000\)  
-* Active username on the host (![][image11]) (e.g., case)  
-* Default shell path on the host (![][image12]) (e.g., /usr/bin/fish)
+* Real numerical User ID (![][image9]) (e.g., `1000`)
+* Real numerical Group ID (![][image10]) (e.g., `1000`)
+* Active username on the host (![][image11]) (e.g., `case`)
+* Default shell path on the host (![][image12]) (e.g., `/usr/bin/fish`)
 
-HOST SYSTEM (musl)                                        SIMSTIM CONTAINER (glibc)  
-UID: 1000, GID: 1000                                      UID: 1000, GID: 1000  
+```text
+HOST SYSTEM (musl)                                        SIMSTIM CONTAINER (glibc)
+UID: 1000, GID: 1000                                      UID: 1000, GID: 1000
 Username: "case"                                          Username: "case"
 
-/etc/passwd  \========== (Dynamic Synthesis) \==========\>   /run/simstim/passwd  
-"case:x:1000:1000..."                                     "case:x:1000:1000..."  
-                                                                   |  
-                                                                   v  
+/etc/passwd  ========== (Dynamic Synthesis) ==========>   /run/simstim/passwd
+"case:x:1000:1000..."                                     "case:x:1000:1000..."
+                                                                   |
+                                                                   v
                                                           Bind-mounted over /etc/passwd
+```
 
-Before spawning systemd-nspawn, the parent simstimd daemon synthesizes a localized passwd and group configuration at /run/simstim/passwd and /run/simstim/group specifically mapped for the calling user. It appends the exact host user specification dynamically:
+Before spawning `systemd-nspawn`, the parent `simstimd` daemon synthesizes a localized `passwd` and `group` configuration at `/run/simstim/passwd` and `/run/simstim/group` specifically mapped for the calling user. It appends the exact host user specification dynamically:
 
+```text
 case:x:1000:1000::/home/case:/usr/bin/fish
+```
 
-To ensure files can be written and resolved without permissions collisions, these dynamically generated configuration files are bind-mounted directly into the container over /etc/passwd and /etc/group using the following nspawn flags:
+To ensure files can be written and resolved without permissions collisions, these dynamically generated configuration files are bind-mounted directly into the container over `/etc/passwd` and `/etc/group` using the following nspawn flags:
 
-\--bind-ro=/run/simstim/passwd:/etc/passwd \\  
-\--bind-ro=/run/simstim/group:/etc/group
+```bash
+--bind-ro=/run/simstim/passwd:/etc/passwd \
+--bind-ro=/run/simstim/group:/etc/group
+```
 
 This guarantees that:
 
-1. Standard tools inside the container (e.g., whoami, git, ssh) resolve the numerical host UID 1000 to the string name case.  
+1. Standard tools inside the container (e.g., `whoami`, `git`, `ssh`) resolve the numerical host UID `1000` to the string name `case`.
 2. Home directory configuration matching is maintained automatically without configuration drift, and files written inside the container match the host user's permissions seamlessly.
 
-### **B. Shared Host-Guest PID/UID Namespace**
+### B. Shared Host-Guest PID/UID Namespace
 
-To guarantee that compilation files are written back to $HOME with the exact permissions required by the host, **Simstim processes execute inside the container using the exact numerical user namespace of the host user**.
+To guarantee that compilation files are written back to `$HOME` with the exact permissions required by the host, **Simstim processes execute inside the container using the exact numerical user namespace of the host user**.
 
-During sandbox setup, the execution engine passes the following arguments to systemd-nspawn:
+During sandbox setup, the execution engine passes the following arguments to `systemd-nspawn`:
 
-\--user=case \\  
-\--bind=$HOME:$HOME \\  
-\--setenv=USER=case \\  
-\--setenv=HOME=/home/case
+```bash
+--user=case \
+--bind=$HOME:$HOME \
+--setenv=USER=case \
+--setenv=HOME=/home/case
+```
 
-* Because the container process is initiated as case (UID 1000), the Linux kernel validates that the container processes possess matching read/write credentials over the mounted host directories.  
+* Because the container process is initiated as `case` (UID `1000`), the Linux kernel validates that the container processes possess matching read/write credentials over the mounted host directories.
 * **No ID-Translation Layer (idmap) is Required:** By syncing the numerical IDs directly, raw performance is preserved, bypassing dynamic lookup tables at the filesystem layer.
 
-## **10\. Persistent Session Multiplexing & PTY Bridge Protocol**
+## 10. Persistent Session Multiplexing & PTY Bridge Protocol
 
-To ensure developer sessions survive local terminal crashes, connection drops, or emulator closures, Simstim implements an unprivileged, persistent dtach-style multiplexing socket bridge. This decouples interactive shell sessions from the lifecycle of the parent terminal.
+To ensure developer sessions survive local terminal crashes, connection drops, or emulator closures, Simstim implements an unprivileged, persistent `dtach`-style multiplexing socket bridge. This decouples interactive shell sessions from the lifecycle of the parent terminal.
 
-Instead of passing host terminal file descriptors via SCM\_RIGHTS, the interactive shell session is isolated inside the container, and raw I/O bytes are tunneled securely over a local Unix domain socket.
+Instead of passing host terminal file descriptors via `SCM_RIGHTS`, the interactive shell session is isolated inside the container, and raw I/O bytes are tunneled securely over a local Unix domain socket.
 
-\+--------------------------------------------------------------+  
-|                     HOST MACHINE (unprivileged)              |  
-|  \[Terminal Emulator\]                                         |  
-|         | (Raw I/O)                                          |  
-|         v                                                    |  
-|  \[simstim enter\]  \<==== (Unix Domain Socket Stream) \=====+   |  
-\+----------------------------------------------------------|---+  
-                                                           |  
-\+----------------------------------------------------------|---+  
-|                     SIMSTIM CONTAINER (glibc)             |  |  
-|                                                          |  |  
-|    \~/.cache/simstim/sockets/\[ws\_hash\].sock \<=============+  |  
-|                    |                                         |  
-|         \[simstim-guest-agent\] (PTY Master)                   |  
-|                    |                                         |  
-|                    \+---- (Multiple Virtual PTYs)             |  
-|                                |                             |  
-|                    \[Guest Shells (fish/bash)\]                |  
-\+--------------------------------------------------------------+
+```text
++--------------------------------------------------------------+
+|                     HOST MACHINE (unprivileged)              |
+|  [Terminal Emulator]                                         |
+|         | (Raw I/O)                                          |
+|         v                                                    |
+|  [simstim enter]  <==== (Unix Domain Socket Stream) =====+   |
++----------------------------------------------------------|---+
+                                                           |
++----------------------------------------------------------|---+
+|                     SIMSTIM CONTAINER (glibc)             |  |
+|                                                          |  |
+|    ~/.cache/simstim/sockets/[ws_hash].sock <=============+  |
+|                    |                                         |
+|         [simstim-guest-agent] (PTY Master)                   |
+|                    |                                         |
+|                    +---- (Multiple Virtual PTYs)             |
+|                                |                             |
+|                    [Guest Shells (fish/bash)]                |
++--------------------------------------------------------------+
+```
 
-### **A. The Separation of Concerns**
+### A. The Separation of Concerns
 
-* **The Lifecycle Daemon (simstimd):** Runs as a privileged service on the host, listening at /run/simstim/simstimd.sock. Its sole responsibility is orchestrating operating system namespaces (initiating, stopping, or destroying systemd-nspawn container workspaces and managing Layer-2/Layer-3 Btrfs snapshots).  
-* **The Connection Agent (simstim-guest-agent):** Runs as an unprivileged developer-owned helper process *inside* the active guest container. It binds to a Unix domain socket exposed in the user's home directory: /home/$USER/.cache/simstim/sockets/\[ws\_hash\].sock.
+* **The Lifecycle Daemon (`simstimd`):** Runs as a privileged service on the host, listening at `/run/simstim/simstimd.sock`. Its sole responsibility is orchestrating operating system namespaces (initiating, stopping, or destroying `systemd-nspawn` container workspaces and managing Layer-2/Layer-3 Btrfs snapshots).
+* **The Connection Agent (`simstim-guest-agent`):** Runs as an unprivileged developer-owned helper process *inside* the active guest container. It binds to a Unix domain socket exposed in the user's home directory: `/home/$USER/.cache/simstim/sockets/[ws_hash].sock`.
 
-Because the host user’s $HOME directory is bind-mounted directly into the container, **the socket file is visible to both the host client and the guest container processes**. This allows direct, high-speed, unprivileged communication between the host CLI and the guest workspace.
+Because the host user’s `$HOME` directory is bind-mounted directly into the container, **the socket file is visible to both the host client and the guest container processes**. This allows direct, high-speed, unprivileged communication between the host CLI and the guest workspace.
 
-### **B. The Connection and Execution Lifecycle**
+### B. The Connection and Execution Lifecycle
 
-#### **1\. The Handshake Protocol**
+#### 1. The Handshake Protocol
 
-When a developer invokes simstim enter inside a project folder, the client detects the canonical workspace hash (ws\_hash) and searches for an active guest socket at \~/.cache/simstim/sockets/\[ws\_hash\].sock.
+When a developer invokes `simstim enter` inside a project folder, the client detects the canonical workspace hash (`ws_hash`) and searches for an active guest socket at `~/.cache/simstim/sockets/[ws_hash].sock`.
 
-1. **Activation Phase (If Socket is Missing):**  
-   * The client connects to simstimd at /run/simstim/simstimd.sock.  
-   * It sends the environment configuration and workspace targets.  
-   * simstimd instantly clones the Layer-3 transient subvolume, configures the bind-mounts, and boots the systemd-nspawn container in the background.  
-   * Systemd inside the container automatically triggers simstim-guest-agent inside the guest namespace. The agent binds to /home/$USER/.cache/simstim/sockets/\[ws\_hash\].sock and listens.  
-2. **Terminal Handshake:**  
-   * The client opens a direct stream connection to \~/.cache/simstim/sockets/\[ws\_hash\].sock.  
-   * It puts the local host terminal into **raw mode** (disabling host-level handling of control characters like Ctrl+C or Tab so they pass transparently to the guest).  
-   * It sends a serialized JSON configuration packet over the stream:  
-     {  
-       "pwd": "/home/case/src/billing-api/src/auth",  
-       "env": {  
-         "TERM": "xterm-256color",  
-         "COLORTERM": "truecolor",  
-         "GPG\_TTY": "/dev/pts/3"  
-       },  
-       "winsize": {  
-         "ws\_row": 44,  
-         "ws\_col": 132,  
-         "ws\_xpixel": 0,  
-         "ws\_ypixel": 0  
-       }  
+1. **Activation Phase (If Socket is Missing):**
+   * The client connects to `simstimd` at `/run/simstim/simstimd.sock`.
+   * It sends the environment configuration and workspace targets.
+   * `simstimd` instantly clones the Layer-3 transient subvolume, configures the bind-mounts, and boots the `systemd-nspawn` container in the background.
+   * Systemd inside the container automatically triggers `simstim-guest-agent` inside the guest namespace. The agent binds to `/home/$USER/.cache/simstim/sockets/[ws_hash].sock` and listens.
+2. **Terminal Handshake:**
+   * The client opens a direct stream connection to `~/.cache/simstim/sockets/[ws_hash].sock`.
+   * It puts the local host terminal into **raw mode** (disabling host-level handling of control characters like `Ctrl+C` or `Tab` so they pass transparently to the guest).
+   * It sends a serialized JSON configuration packet over the stream:
+
+     ```json
+     {
+       "pwd": "/home/case/src/billing-api/src/auth",
+       "env": {
+         "TERM": "xterm-256color",
+         "COLORTERM": "truecolor",
+         "GPG_TTY": "/dev/pts/3"
+       },
+       "winsize": {
+         "ws_row": 44,
+         "ws_col": 132,
+         "ws_xpixel": 0,
+         "ws_ypixel": 0
+       }
      }
+     ```
 
-#### **2\. Session Forking (Unrestricted Terminal Multiplexing)**
+#### 2. Session Forking (Unrestricted Terminal Multiplexing)
 
-When simstim-guest-agent accepts the incoming stream connection:
+When `simstim-guest-agent` accepts the incoming stream connection:
 
-1. **Virtual PTY Allocation:** It uses standard POSIX terminal interfaces (posix\_openpt, grantpt, unlockpt) to allocate a fresh, isolated pseudo-terminal (PTY master/slave pair) *inside* the container namespace.  
-2. **Path Synchronization:** It forks a new child process. In the child context, it shifts directory execution by invoking chdir() directly onto the passed host "pwd" directory. Because home directory layouts are identical, this directory shift succeeds instantly.  
-3. **Environment Injection:** It cleanses the child's environment block and replaces it with the passed host "env" mapping, ensuring credentials, terminal colors, and custom variables are mirrored.  
-4. **Shell Execution:** It executes the user's mirrored host shell (e.g. /usr/bin/fish \--login) inside the slave terminal.
+1. **Virtual PTY Allocation:** It uses standard POSIX terminal interfaces (`posix_openpt`, `grantpt`, `unlockpt`) to allocate a fresh, isolated pseudo-terminal (PTY master/slave pair) *inside* the container namespace.
+2. **Path Synchronization:** It forks a new child process. In the child context, it shifts directory execution by invoking `chdir()` directly onto the passed host `"pwd"` directory. Because home directory layouts are identical, this directory shift succeeds instantly.
+3. **Environment Injection:** It cleanses the child's environment block and replaces it with the passed host `"env"` mapping, ensuring credentials, terminal colors, and custom variables are mirrored.
+4. **Shell Execution:** It executes the user's mirrored host shell (e.g. `/usr/bin/fish --login`) inside the slave terminal.
 
-#### **3\. High-Speed Byte Copy Loop**
+#### 3. High-Speed Byte Copy Loop
 
 Once the child shell starts up, the guest-agent enters an asynchronous, zero-copy socket loop that forwards terminal streams:
 
-* **Host Standard Input** ![][image13] **Unix Socket Connection** ![][image13] **Guest PTY Master** ![][image13] **Guest Shell Input**  
+* **Host Standard Input** ![][image13] **Unix Socket Connection** ![][image13] **Guest PTY Master** ![][image13] **Guest Shell Input**
 * **Guest Shell Output** ![][image13] **Guest PTY Master** ![][image13] **Unix Socket Connection** ![][image13] **Host Standard Output**
 
 Because we are copying raw bytes over a high-speed Unix domain socket directly to a local guest PTY, latency is completely imperceptible (![][image14]).
 
-#### **4\. Handling Terminal Resizing (SIGWINCH) without File Descriptors**
+#### 4. Handling Terminal Resizing (SIGWINCH) without File Descriptors
 
 Because no host terminal file descriptors are passed across the boundary, standard host window resizes do not propagate directly to the guest kernel terminal emulator. Simstim handles this elegantly at the application layer:
 
-1. When the operator resizes their host terminal emulator window, the simstim enter client captures the host-level SIGWINCH signal.  
-2. It queries the new window size using ioctl(STDIN\_FILENO, TIOCGWINSZ, ...).  
-3. It packages this resize state as a lightweight structured frame and sends it inline over the active Unix socket.  
-4. The guest-agent parses the control packet, intercepts it, and issues an identical system call targeting its guest PTY master:  
-   ioctl(pty\_master\_fd, TIOCSWINSZ, \&new\_winsize);
+1. When the operator resizes their host terminal emulator window, the `simstim enter` client captures the host-level `SIGWINCH` signal.
+2. It queries the new window size using `ioctl(STDIN_FILENO, TIOCGWINSZ, ...)`.
+3. It packages this resize state as a lightweight structured frame and sends it inline over the active Unix socket.
+4. The guest-agent parses the control packet, intercepts it, and issues an identical system call targeting its guest PTY master:
 
-5. The containerized interactive shell (e.g., readline, fish editor) is notified immediately by the guest kernel namespace, updating prompt rendering and word wrapping in real-time.
+   ```c
+   ioctl(pty_master_fd, TIOCSWINSZ, &new_winsize);
+   ```
 
-## **11\. Interactive Session Persistence and Command Control**
+5. The containerized interactive shell (e.g., `readline`, `fish` editor) is notified immediately by the guest kernel namespace, updating prompt rendering and word wrapping in real-time.
+
+## 11. Interactive Session Persistence and Command Control
 
 Because the execution plane is anchored entirely inside the containerized guest-agent, the terminal sessions possess robust, persistent properties similar to standard system terminal multiplexers.
 
-### **A. Persistent Workspace Multiplexing**
+### A. Persistent Workspace Multiplexing
 
-If a developer opens three distinct terminal windows on their host desktop and runs simstim enter inside the same workspace canonical path, each terminal command executes its own separate shell process inside the *same* running container workspace.
+If a developer opens three distinct terminal windows on their host desktop and runs `simstim enter` inside the same workspace canonical path, each terminal command executes its own separate shell process inside the *same* running container workspace.
 
-* They share the exact same filesystem, dynamic memory space, local ports, and compilation target caches.  
-* If a developer drops their connection (e.g., their host terminal crashes or they log out of an SSH session), **compilation loops and running processes inside the sandbox do not terminate**.  
-* Executing simstim enter again dynamically reconnects the developer to a new interactive terminal shell instantly.
+* They share the exact same filesystem, dynamic memory space, local ports, and compilation target caches.
+* If a developer drops their connection (e.g., their host terminal crashes or they log out of an SSH session), **compilation loops and running processes inside the sandbox do not terminate**.
+* Executing `simstim enter` again dynamically reconnects the developer to a new interactive terminal shell instantly.
 
-### **B. Workspace Management Commands**
+### B. Workspace Management Commands
 
 To manage this background execution layer, Simstim provides dedicated commands to check status, activate, or teardown workspaces cleanly.
 
-                              \[CLI command triggered\]  
-                                         |  
-            \+----------------------------+----------------------------+  
-            |                                                         |  
-            v                                                         v  
-    \[simstim activate\]                                         \[simstim stop\]  
-            |                                                         |  
-  Query simstimd socket                                       Connect to guest  
-            |                                                 agent socket file  
-  Boot nspawn container in                                            |  
-  background with guest agent                                 Issue shutdown signal;  
-            |                                                 agent exits gracefully  
-  Host command returns                                                |  
-  immediately                                                 Host simstimd tears down  
+```text
+                              [CLI command triggered]
+                                         |
+            +----------------------------+----------------------------+
+            |                                                         |
+            v                                                         v
+    [simstim activate]                                         [simstim stop]
+            |                                                         |
+  Query simstimd socket                                       Connect to guest
+            |                                                 agent socket file
+  Boot nspawn container in                                            |
+  background with guest agent                                 Issue shutdown signal;
+            |                                                 agent exits gracefully
+  Host command returns                                                |
+  immediately                                                 Host simstimd tears down
                                                               Layer-3 transient subvolume
+```
 
-#### **1\. simstim activate**
+#### 1. `simstim activate`
 
-* This command initializes the environment without launching an interactive shell.  
-* It contacts simstimd to construct snapshots and boot the systemd-nspawn background container.  
-* The guest-agent boots up and begins listening at \~/.cache/simstim/sockets/\[ws\_hash\].sock.  
+* This command initializes the environment without launching an interactive shell.
+* It contacts `simstimd` to construct snapshots and boot the `systemd-nspawn` background container.
+* The guest-agent boots up and begins listening at `~/.cache/simstim/sockets/[ws_hash].sock`.
 * The host command returns immediately, leaving the container ready to accept connections.
 
-#### **2\. simstim stop**
+#### 2. `simstim stop`
 
-* This command initiates a graceful shutdown of the developer workspace.  
-* It connects directly to the guest-agent socket and sends a graceful termination packet.  
-* The guest-agent signals all of its child shells with SIGHUP, waits for compilation background tasks to complete cleanly, releases dynamic socket bindings, and terminates.  
-* The systemd-nspawn container exits cleanly. Upon termination, simstimd sweeps the transient Layer-3 subvolume from /run/simstim/active/.
+* This command initiates a graceful shutdown of the developer workspace.
+* It connects directly to the guest-agent socket and sends a graceful termination packet.
+* The guest-agent signals all of its child shells with `SIGHUP`, waits for compilation background tasks to complete cleanly, releases dynamic socket bindings, and terminates.
+* The `systemd-nspawn` container exits cleanly. Upon termination, `simstimd` sweeps the transient Layer-3 subvolume from `/run/simstim/active/`.
 
-#### **3\. simstim kill**
+#### 3. `simstim kill`
 
-* Used as an administrative escape hatch if containerized processes block or hang the guest-agent.  
-* The client bypasses the guest-agent socket completely and issues a force-kill directive directly to host-level simstimd at /run/simstim/simstimd.sock.  
-* simstimd immediately invokes systemd's machine manager:  
-  machinectl terminate \[deterministic\_uuid\]
+* Used as an administrative escape hatch if containerized processes block or hang the guest-agent.
+* The client bypasses the guest-agent socket completely and issues a force-kill directive directly to host-level `simstimd` at `/run/simstim/simstimd.sock`.
+* `simstimd` immediately invokes systemd's machine manager:
+
+  ```bash
+  machinectl terminate [deterministic_uuid]
+  ```
 
   This immediately halts the sandbox container at the cgroups level and removes the transient Layer-3 mount.
 
-## **12\. Passwordless Sudo Containment & Graphics Bridges**
+## 12. Passwordless Sudo Containment & Graphics Bridges
 
 To enable frictionless application installation and UI rendering inside the workspace without compromising the host's pristine security boundaries, Simstim utilizes user-namespace virtualization and dynamic socket projection.
 
-### **A. Confined Passwordless Sudo**
+### A. Confined Passwordless Sudo
 
-During the Layer-2 workspace hydration phase, the privileged simstimd host daemon configures sudo privileges *exclusively inside the guest rootfs*:
+During the Layer-2 workspace hydration phase, the privileged `simstimd` host daemon configures `sudo` privileges *exclusively inside the guest rootfs*:
 
-1. **Targeted Provisioning:** simstimd injects a dynamic, user-mapped sudoer override directly to /etc/sudoers.d/simstim inside the container:  
-   \# Generated dynamically by Simstim for unprivileged user escalation  
+1. **Targeted Provisioning:** `simstimd` injects a dynamic, user-mapped sudoer override directly to `/etc/sudoers.d/simstim` inside the container:
+
+   ```text
+   # Generated dynamically by Simstim for unprivileged user escalation
    case ALL=(ALL) NOPASSWD: ALL
+   ```
 
-2. **User Namespace Containment:** Because systemd-nspawn segregates PID, network, and mount layers, the guest container's root user (UID 0\) is mapped to an unprivileged kernel identity context on the host. Executing sudo pacman \-S tcpdump or modifying guest libraries in /etc is fully supported, yet the process is entirely barred from accessing physical host devices, Raw-Metal storage controllers, or system memory blocks.  
-3. **Mount Write Symmetry:** File system transactions executing via sudo inside the home directories (/home/case) utilize mapped UID/GID matching (UID 1000 to 1000). This ensures modifications are saved under the correct unprivileged host owner, bypassing any file permission locks.
+2. **User Namespace Containment:** Because `systemd-nspawn` segregates PID, network, and mount layers, the guest container's root user (UID `0`) is mapped to an unprivileged kernel identity context on the host. Executing `sudo pacman -S tcpdump` or modifying guest libraries in `/etc` is fully supported, yet the process is entirely barred from accessing physical host devices, Raw-Metal storage controllers, or system memory blocks.
+3. **Mount Write Symmetry:** File system transactions executing via `sudo` inside the home directories (`/home/case`) utilize mapped UID/GID matching (UID `1000` to `1000`). This ensures modifications are saved under the correct unprivileged host owner, bypassing any file permission locks.
 
-### **B. High-Performance Graphics Forwarding**
+### B. High-Performance Graphics Forwarding
 
 If developers are building graphical desktop software, Electron frameworks, game engines, or rendering toolkits (e.g. Wayland or X11 outputs), Simstim supports dynamic GUI capability mappings:
 
-1. **TOML Configuration Activation:** When gui \= true is set in the project's .simstim manifest, simstimd appends high-performance graphical socket mounts at container boot.  
-2. **Wayland Display Forwarding:**  
-   * It identifies the active runtime environment socket (typically /run/user/$UID/wayland-0).  
-   * It mounts this path directly to the guest:  
-     \--bind=/run/user/1000/wayland-0:/run/user/1000/wayland-0
+1. **TOML Configuration Activation:** When `gui = true` is set in the project's `.simstim` manifest, `simstimd` appends high-performance graphical socket mounts at container boot.
+2. **Wayland Display Forwarding:**
+   * It identifies the active runtime environment socket (typically `/run/user/$UID/wayland-0`).
+   * It mounts this path directly to the guest:
 
-3. **X11 Fallback Forwarding:**  
-   * It forwards the local raw X11 socket path at /tmp/.X11-unix/X0 and exposes the $DISPLAY environment variables, allowing legacy graphic packages to render using hardware acceleration.  
-4. **Direct Render Access (DRI):** GPU access is mapped via device passthroughs (--bind=/dev/dri) allowing zero-copy OpenGL and Vulkan hardware rendering directly inside the guest window frame.
+     ```bash
+     --bind=/run/user/1000/wayland-0:/run/user/1000/wayland-0
+     ```
 
-## **13\. Explicit Workspace Checkpoints (Snapshots)**
+3. **X11 Fallback Forwarding:**
+   * It forwards the local raw X11 socket path at `/tmp/.X11-unix/X0` and exposes the `$DISPLAY` environment variables, allowing legacy graphic packages to render using hardware acceleration.
+4. **Direct Render Access (DRI):** GPU access is mapped via device passthroughs (`--bind=/dev/dri`) allowing zero-copy OpenGL and Vulkan hardware rendering directly inside the guest window frame.
+
+## 13. Explicit Workspace Checkpoints (Snapshots)
 
 To complement Simstim's automatic, file-hashed Layer-2 drift detection, the CLI exposes explicit checkpoint controls. This allows developers to capture, restore, and preserve specific system environments on demand.
 
-### **A. Manual Checkpoint Command Interface**
+### A. Manual Checkpoint Command Interface
 
 Manual snapshots exist parallel to the default Layer-2 pipeline, allowing developers to execute trial compilations, heavy library audits, or system upgrades safely:
 
-\# Freeze the current Layer-3 transient running state as a named backup  
+```bash
+# Freeze the current Layer-3 transient running state as a named backup
 simstim snapshot create "pre-libc-upgrade"
 
-\# List all manual snapshots cataloged for this canonical path  
+# List all manual snapshots cataloged for this canonical path
 simstim snapshot list
 
-\# Force-revert the active container state to a specific tag  
+# Force-revert the active container state to a specific tag
 simstim snapshot restore "pre-libc-upgrade"
 
-\# Delete a manual checkpoint from storage  
+# Delete a manual checkpoint from storage
 simstim snapshot delete "pre-libc-upgrade"
+```
 
-### **B. Btrfs Snapshot and Cataloging Logic**
+### B. Btrfs Snapshot and Cataloging Logic
 
-1. **Atomic Filesystem Freezing:** Taking a snapshot of an active running filesystem can result in broken file write boundaries or transaction database corruption. When snapshot create is triggered, Simstim initiates a coordinated split-phase freeze:  
-   * **Phase 1 (Sync and Suspend):** The client sends a freeze signal over the guest-agent socket (\~/.cache/simstim/sockets/\[ws\_hash\].sock). The guest-agent issues a system-wide sync to flush pending memory pages, then uses the kernel fsfreeze API to pause active writes.  
-   * **Phase 2 (CoW Snapshot Allocation):** With the filesystem paused, simstimd on the host instantly triggers a Btrfs Copy-on-Write snapshot of /run/simstim/active/$USER/\[project\_hash\] into a durable snapshot directory:  
-     /var/cache/simstim/snapshots/\[ws\_hash\]/\[tag\]
+1. **Atomic Filesystem Freezing:** Taking a snapshot of an active running filesystem can result in broken file write boundaries or transaction database corruption. When `snapshot create` is triggered, Simstim initiates a coordinated split-phase freeze:
+   * **Phase 1 (Sync and Suspend):** The client sends a freeze signal over the guest-agent socket (`~/.cache/simstim/sockets/[ws_hash].sock`). The guest-agent issues a system-wide `sync` to flush pending memory pages, then uses the kernel `fsfreeze` API to pause active writes.
+   * **Phase 2 (CoW Snapshot Allocation):** With the filesystem paused, `simstimd` on the host instantly triggers a Btrfs Copy-on-Write snapshot of `/run/simstim/active/$USER/[project_hash]` into a durable snapshot directory:
 
-     This clone allocates instantly (takes ![][image3]) and consumes 0 bytes of extra storage.  
-   * **Phase 3 (Thaw):** The guest-agent releases the filesystem lock, resuming processing instantly.  
-2. **Catalog Registration & Garbage Collection (GC) Exemption:**  
-   * All manual snapshots are registered within the local tracking database /var/cache/simstim/catalog.db.  
-   * These directories are flagged as **Durable Checkpoints**. They are explicitly exempted from Least Recently Used (LRU) automatic cache sweeps. They persist across reboots and config rebuilds until explicitly discarded via simstim snapshot delete.
+     ```text
+     /var/cache/simstim/snapshots/[ws_hash]/[tag]
+     ```
 
-## **14\. Nested Containerization & Podman Orchestration**
+     This clone allocates instantly (takes ![][image3]) and consumes 0 bytes of extra storage.
+   * **Phase 3 (Thaw):** The guest-agent releases the filesystem lock, resuming processing instantly.
+2. **Catalog Registration & Garbage Collection (GC) Exemption:**
+   * All manual snapshots are registered within the local tracking database `/var/cache/simstim/catalog.db`.
+   * These directories are flagged as **Durable Checkpoints**. They are explicitly exempted from Least Recently Used (LRU) automatic cache sweeps. They persist across reboots and config rebuilds until explicitly discarded via `simstim snapshot delete`.
 
-Developers must have the ability to run application containers (such as running a Postgres or Redis service locally via a podman-compose script) inside their Simstim workspace. Simstim achieves this through unprivileged nested containerization (Option A: Real Nesting), maintaining strict workspace boundary isolation.
+## 14. Nested Containerization & Podman Orchestration
 
-\+-------------------------------------------------------------+  
-|                     Freeside Bare-Metal Host                |  
-|  \[straylight\]          \[systemd-networkd\]         \[btrfs\]   |  
-\+----------------------------------+--------------------------+  
-                                   |  
-                                   v (systemd-nspawn)  
-\+-------------------------------------------------------------+  
-|                     Simstim Guest Container                 |  
-|  \- Mounts /dev/fuse & allocates subuid range 100000:65536   |  
-|  \- isolated network namespace (ve-\[ws\_hash\] \<-\> host0)      |  
-|  \- \[simstim-guest-agent\]                                    |  
-|         |                                                   |  
-|         \+---\> \[Rootless Podman\] (Nested engine)             |  
-|                     |                                       |  
-|                     \+---\> \[Nested Container: Postgres\]      |  
-|                     \+---\> \[Nested Container: Redis\]         |  
-\+-------------------------------------------------------------+
+Developers must have the ability to run application containers (such as running a Postgres or Redis service locally via a `podman-compose` script) inside their Simstim workspace. Simstim achieves this through unprivileged nested containerization (Option A: Real Nesting), maintaining strict workspace boundary isolation.
 
-### **A. Rootless OverlayFS and Device Passthrough**
+```text
++-------------------------------------------------------------+
+|                     Freeside Bare-Metal Host                |
+|  [straylight]          [systemd-networkd]         [btrfs]   |
++----------------------------------+--------------------------+
+                                   |
+                                   v (systemd-nspawn)
++-------------------------------------------------------------+
+|                     Simstim Guest Container                 |
+|  - Mounts /dev/fuse & allocates subuid range 100000:65536   |
+|  - isolated network namespace (ve-[ws_hash] <-> host0)      |
+|  - [simstim-guest-agent]                                    |
+|         |                                                   |
+|         +---> [Rootless Podman] (Nested engine)             |
+|                     |                                       |
+|                     +---> [Nested Container: Postgres]      |
+|                     +---> [Nested Container: Redis]         |
++-------------------------------------------------------------+
+```
+
+### A. Rootless OverlayFS and Device Passthrough
 
 Rootless Podman inside the guest container depends on the ability to compile, slice, and mount dynamic container layers without executing as raw system root.
 
-1. **FUSE Overlay Support:** To enable high-performance rootless mounting inside systemd-nspawn, simstimd mounts the kernel's user-space filesystem driver:  
-   \--bind=/dev/fuse
+1. **FUSE Overlay Support:** To enable high-performance rootless mounting inside `systemd-nspawn`, `simstimd` mounts the kernel's user-space filesystem driver:
 
-2. **Dynamic ID Allocation (subuid/subgid):** Podman partitions nested container processes inside custom user namespaces. During workspace boot, simstimd appends unprivileged subordinate ID ranges inside the container's virtual rootfs:  
-   * /etc/subuid ![][image13] case:100000:65536  
-   * /etc/subgid ![][image13] case:100000:65536  
-     This allows the inner unprivileged Podman process to map up to ![][image15] subordinate users safely within the container namespace.
+   ```bash
+   --bind=/dev/fuse
+   ```
 
-### **B. Cgroups v2 Delegation**
+2. **Dynamic ID Allocation (`subuid`/`subgid`):** Podman partitions nested container processes inside custom user namespaces. During workspace boot, `simstimd` appends unprivileged subordinate ID ranges inside the container's virtual rootfs:
+   * `/etc/subuid` ![][image13] `case:100000:65536`
+   * `/etc/subgid` ![][image13] `case:100000:65536`
 
-Systemd manages resource boundaries via Cgroups v2 on Freeside. To allow nested container engines inside Simstim to delegate resources (CPU, Memory limits) to their inner containers, simstimd boots the systemd-nspawn container with the delegation flag:
+   This allows the inner unprivileged Podman process to map up to ![][image15] subordinate users safely within the container namespace.
 
-\--property=Delegate=yes
+### B. Cgroups v2 Delegation
+
+Systemd manages resource boundaries via Cgroups v2 on Freeside. To allow nested container engines inside Simstim to delegate resources (CPU, Memory limits) to their inner containers, `simstimd` boots the `systemd-nspawn` container with the delegation flag:
+
+```bash
+--property=Delegate=yes
+```
 
 This passes sub-control namespaces directly to rootless Podman, allowing it to govern resources for its child layers unprivileged.
 
-## **15\. Isolated Virtual Networking & NSS DNS Resolution**
+## 15. Isolated Virtual Networking & NSS DNS Resolution
 
-To eliminate port-binding conflicts on localhost (such as launching multiple database instances on port 5432 across different workspaces), each Simstim workspace operates inside an isolated, private network namespace. It remains fully accessible from the host system utilizing zero-config domain names.
+To eliminate port-binding conflicts on `localhost` (such as launching multiple database instances on port `5432` across different workspaces), each Simstim workspace operates inside an isolated, private network namespace. It remains fully accessible from the host system utilizing zero-config domain names.
 
-### **A. Virtual Ethernet Isolation (--network-veth)**
+### A. Virtual Ethernet Isolation (`--network-veth`)
 
 When a container is activated, the orchestrator allocates a custom network namespace:
 
-1. **Kernel Pipe Pair:** It appends \--network-veth to nspawn. The Linux kernel establishes a virtual ethernet pair: a device interface named ve-\[ws\_hash\] on the host, and host0 inside the container.  
-2. **Dynamic Private Addressing:** The host's system-level systemd-networkd possesses a default matching profile for ve-\* devices. It dynamically spins up a private bridge or local routing endpoint, serving Link-Local DHCP address blocks inside the private 192.168.123.x subnet. The guest container is assigned an isolated host-accessible private IP (e.g., 192.168.123.45).
+1. **Kernel Pipe Pair:** It appends `--network-veth` to `nspawn`. The Linux kernel establishes a virtual ethernet pair: a device interface named `ve-[ws_hash]` on the host, and `host0` inside the container.
+2. **Dynamic Private Addressing:** The host's system-level `systemd-networkd` possesses a default matching profile for `ve-*` devices. It dynamically spins up a private bridge or local routing endpoint, serving Link-Local DHCP address blocks inside the private `192.168.123.x` subnet. The guest container is assigned an isolated host-accessible private IP (e.g., `192.168.123.45`).
 
-### **B. Zero-Config Resolution via nss-mymachines**
+### B. Zero-Config Resolution via `nss-mymachines`
 
-Rather than polluting /etc/hosts with fragile and mutable IP mappings, Freeside integrates Name Service Switch (NSS) lookup bindings:
+Rather than polluting `/etc/hosts` with fragile and mutable IP mappings, Freeside integrates Name Service Switch (NSS) lookup bindings:
 
-1. **Machine Registration:** When simstimd boots the systemd-nspawn instance, it assigns the container a deterministic hostname using the machine name specified inside .simstim (or defaults to the folder name, e.g. p50-box):  
-   \--machine=p50-box
+1. **Machine Registration:** When `simstimd` boots the `systemd-nspawn` instance, it assigns the container a deterministic hostname using the machine name specified inside `.simstim` (or defaults to the folder name, e.g. `p50-box`):
 
-2. **NSS Lookup Handoff:**  
-   * Freeside’s bare-metal host uses glibc’s Name Service Switch to resolve hostnames. Its default /etc/nsswitch.conf profile is pre-configured with the mymachines module:  
-     hosts: mymachines resolve \[\!UNAVAIL=return\] files myhostname dns
+   ```bash
+   --machine=p50-box
+   ```
 
-   * When an operator opens their host browser or initiates an API call to http://p50-box:8080/, glibc intercepts the name request, hands name resolution to systemd's active machine registrar, resolves p50-box directly to 192.168.123.45 instantly, and bridges the connection natively with zero physical port clashes.
+2. **NSS Lookup Handoff:**
+   * Freeside’s bare-metal host uses `glibc`’s Name Service Switch to resolve hostnames. Its default `/etc/nsswitch.conf` profile is pre-configured with the `mymachines` module:
 
-### **C. Local Port Forwarding Mappings**
+     ```text
+     hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns
+     ```
 
-If developers need to expose their container’s nested ports to the physical host interface (allowing other developers on their physical local area network to connect, or to easily bypass local browser DoH restrictions), the .simstim configuration exposes optional direct mappings:
+   * When an operator opens their host browser or initiates an API call to `http://p50-box:8080/`, `glibc` intercepts the name request, hands name resolution to systemd's active machine registrar, resolves `p50-box` directly to `192.168.123.45` instantly, and bridges the connection natively with zero physical port clashes.
 
-1. **TOML Configuration Mapping:** Defining ports \= \["8080:8080"\] triggers direct NAT address translations.  
-2. **Nspawn Port Bindings:** simstimd reads the array and configures systemd-nspawn:  
-   \--port=tcp:8080:8080
+### C. Local Port Forwarding Mappings
+
+If developers need to expose their container’s nested ports to the physical host interface (allowing other developers on their physical local area network to connect, or to easily bypass local browser DoH restrictions), the `.simstim` configuration exposes optional direct mappings:
+
+1. **TOML Configuration Mapping:** Defining `ports = ["8080:8080"]` triggers direct NAT address translations.
+2. **Nspawn Port Bindings:** `simstimd` reads the array and configures `systemd-nspawn`:
+
+   ```bash
+   --port=tcp:8080:8080
+   ```
 
    This exposes the private guest port directly on the host's physical loopback and LAN endpoints, allowing standard network traversals.
 

@@ -1,3 +1,11 @@
+---
+layout: default
+title: Packaging Guide
+parent: Guides
+nav_order: 2
+description: Write package manifests, build recipes, and manage source files in Freeside OS.
+---
+
 # Freeside OS: Package Packaging Guide
 
 This guide is for package maintainers describing how to write package manifests, build recipes (`justfile`s), manage source files, and structure packages in the Freeside OS package repository.

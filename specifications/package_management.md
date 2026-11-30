@@ -1,3 +1,11 @@
+---
+layout: default
+title: Package Management
+parent: Specifications
+nav_order: 3
+description: Package lifecycle, dependency resolution, and Straylight CLI/daemon architecture.
+---
+
 # Freeside OS: Package Management & Deployment Specification
 
 ## 1. Straylight CLI & Daemon Architecture

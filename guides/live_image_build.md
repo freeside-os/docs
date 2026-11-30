@@ -1,3 +1,11 @@
+---
+layout: default
+title: Building Live Images
+parent: Guides
+nav_order: 3
+description: Build the SquashFS live system image and boot it in QEMU.
+---
+
 # Freeside OS: Live Image Build & Boot Guide
 
 This guide explains the live hybrid ISO architecture of **Freeside OS**, how to build the SquashFS live system image, and how to run it in a virtualized QEMU environment.

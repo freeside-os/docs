@@ -1,3 +1,11 @@
+---
+layout: default
+title: Profiles Registry
+parent: Reference
+nav_order: 1
+description: System profile inheritance hierarchy and package group catalogs.
+---
+
 # Freeside OS: System Profiles & Package Registry
 
 > [!NOTE]

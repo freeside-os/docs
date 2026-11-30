@@ -62,10 +62,17 @@ callouts:
 # Plugins
 plugins:
   - jekyll-relative-links
+  - jekyll-optional-front-matter
 
 relative_links:
   enabled: true
   collections: true
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: "default"
 
 # Exclude non-site files
 exclude:
