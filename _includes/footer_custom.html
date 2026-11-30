@@ -1,0 +1,31 @@
+<p class="text-small text-grey-dk-100 mb-0">
+  Freeside OS Documentation &mdash; <a href="https://github.com/freeside-os">github.com/freeside-os</a>
+</p>
+<script>
+  (function () {
+    var labels = {
+      NOTE: "Note",
+      TIP: "Tip",
+      IMPORTANT: "Important",
+      WARNING: "Warning",
+      CAUTION: "Caution"
+    };
+    var quotes = document.querySelectorAll(".main-content blockquote");
+    quotes.forEach(function (bq) {
+      var firstP = bq.querySelector("p:first-child");
+      if (!firstP) return;
+      var match = firstP.innerHTML.match(/^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:<br\s*\/?>|\s)*/i);
+      if (!match) return;
+      var kind = match[1].toUpperCase();
+      bq.classList.add("gh-alert", "gh-alert-" + kind.toLowerCase());
+      firstP.innerHTML = firstP.innerHTML.slice(match[0].length);
+      if (!firstP.textContent.trim() && !firstP.querySelector("*")) {
+        firstP.remove();
+      }
+      var title = document.createElement("div");
+      title.className = "gh-alert-title";
+      title.textContent = labels[kind] || kind;
+      bq.insertBefore(title, bq.firstChild);
+    });
+  })();
+</script>
