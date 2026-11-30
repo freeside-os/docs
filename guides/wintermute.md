@@ -19,9 +19,10 @@ Wintermute follows a strict hexagonal architecture inside [wintermute/app/](http
 1. **Domain ([wintermute/app/domain/](https://github.com/freeside-os/wintermute/blob/main/app/domain)):** Pure core entities (`Task`, `WorkUnit`, `SubagentRun`, `PipelineTemplate`, `StageSpec`, `KnowledgeEntry`), token/USD cost calculators (`cost.py`), and diagnostic-preserving output/diff compaction (`text_compaction.py`).
 2. **Application Services & Ports ([wintermute/app/application/](https://github.com/freeside-os/wintermute/blob/main/app/application)):**
    - **Pluggable Pipeline Engine ([pipeline.py](https://github.com/freeside-os/wintermute/blob/main/app/application/pipeline.py)):** Executes declarative stage-gate pipelines with isolated per-stage turns, complexity-scaled memory priming, SDK `@hooks.stop` gates, and pre-commit verification enforcement.
-   - **Single-Agent & Swarm Router ([single_agent_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/single_agent_service.py)):** Routes user turns through `coordinator` (`hydrogen`, `low` thinking) for conversational Q&A, single-unit `dispatch_work_unit(..., fast_path=True)`, or context gathering + `escalate_to_tech_lead` handoff to `tech_lead` (`neon`, `high` thinking for decomposition and stage-gate failure recovery). Resumed orchestrator turns use `BudgetScope.FORWARD_LOOKING`. Explicit `--fast-path` / `fast_path:` skips orchestrator turns.
+   - **Session Runner & Orchestrator ([session_runner_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/session_runner_service.py)):** Routes user turns through `orchestrator` (`neon`, `medium` thinking) for conversational Q&A, single-unit `dispatch_work_unit(..., fast_path=True)`, multi-unit decomposition, and stage-gate escalation recovery. Resumed orchestrator turns use `BudgetScope.FORWARD_LOOKING`. Explicit `--fast-path` / `fast_path:` skips orchestrator turns.
    - **Cost Controller ([cost_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/cost_service.py)):** Enforces task and daily USD budgets with pause/top-up resumption (`PAUSED_BUDGET`).
    - **Knowledge Service ([knowledge_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/knowledge_service.py)):** Provides context priming, explicit/automatic note capture, and target consolidation.
+   - **Package Watch Service ([package_watch_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/package_watch_service.py)):** Runs upstream version checks (Anitya/GitHub) and CycloneDX + `trivy` CVE scans, dispatching upgrade or CVE remediation tasks on demand or on schedule.
 3. **Outbound Adapters ([wintermute/app/adapters/outbound/](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound)):**
    - **Antigravity SDK Harness ([antigravity_harness.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/antigravity_harness.py)):** Maps role definitions to `LocalAgentConfig` (with upfront `ModelTarget` / `GeminiAPIEndpoint` / `VertexEndpoint` + `service_tier`), `LocalOpenAIAgentConfig`, or `LiteRTAgentConfig` with per-role `thinking_level`, `TemplatedSystemInstructions`, `CompactionConfig`, `RetryConfig`, `ToolOutputTruncationConfig`, `.wintermute/appdata` isolation (`app_data_dir`), deterministic tool/skill ordering, exact allowlist policies, raw build-command guards, scoped `SubagentConfig` wiring, `@hooks.pre_tool_call_decide` worktree materialization, `@hooks.post_tool_call` / `@hooks.on_tool_error` telemetry, `@hooks.on_interaction` structured selection, `sandbox_status` verification, and session continuation (`conversation_id`).
    - **Just AST Synthesizer ([just_synthesizer.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/just_synthesizer.py)):** Parses `just --dump --dump-format json` into typed Python `just_*` tools scoped per role and domain (with output compaction and per-recipe `build_locks`), plus `dispatch_work_unit` and `escalate_to_tech_lead`.
@@ -29,7 +30,7 @@ Wintermute follows a strict hexagonal architecture inside [wintermute/app/](http
    - **SQLite Storage ([sqlite_storage.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/sqlite_storage.py)):** Unified persistence for tasks, work units, subagent runs, audit events, cost ledger, model pricing cache, and hybrid `FTS5` + `sqlite-vec` memory.
    - **Auto-Pricing Catalog ([pricing_catalog.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/pricing_catalog.py)):** Syncs live model rates from `models.dev` with OpenRouter fallback and hardcoded emergency rates.
 4. **Inbound CLI, REPL & Web Mission Control ([wintermute/app/adapters/inbound/](https://github.com/freeside-os/wintermute/blob/main/app/adapters/inbound)):**
-   - **CLI & REPL ([cli/main.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/inbound/cli/main.py)):** Click + Rich terminal interface supporting `chat`, `exec`, `ui`, `sessions` (including `approve`), `budget`, `tools`, `pipelines`, `models`, and `memory`, displaying `active_server_lease` ownership when sessions run under the web server.
+   - **CLI & REPL ([cli/main.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/inbound/cli/main.py)):** Click + Rich terminal interface supporting `chat`, `exec`, `ui`, `sessions`, `packages`, `budget`, `tools`, `pipelines`, `models`, and `memory`, displaying `active_server_lease` ownership when sessions run under the web server.
    - **Web Mission Control & Admin Console ([web/__init__.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/inbound/web/__init__.py)):** BlackSheep + Uvicorn + Jinja2 + vendored Pico CSS / HTMX / Alpine.js browser UI on `127.0.0.1:8420` with live SSE (`Last-Event-ID` replay), parallel `WorkUnit` inspection, inline HITL replies, `READY_FOR_REVIEW` diff review & Approve/Land (`ff` / `no-ff`), budget/pricing governance, lock/worktree operations, platform introspection, and hybrid memory administration. Non-loopback bindings require `WINTERMUTE_WEB_TOKEN`.
 
 ---
@@ -82,13 +83,19 @@ just wintermute chat
 just wintermute chat --continue
 just wintermute chat --resume task_abc123
 
-# List, inspect, resume, rename, approve, or delete stored cross-process sessions
+# List, inspect, resume, rename, or delete stored cross-process sessions
 just wintermute sessions list
 just wintermute sessions show latest
 just wintermute sessions resume task_abc123
 just wintermute sessions rename task_abc123 "zlib Musl Fix"
-just wintermute sessions approve task_abc123 --strategy ff
 just wintermute sessions delete task_abc123
+
+# Check upstream package versions, scan CVEs with Trivy, or trigger remediation
+just wintermute packages check
+just wintermute packages status
+just wintermute packages upgrade zlib
+just wintermute packages cve-check
+just wintermute packages patch-cve openssl CVE-2025-1234
 
 # Start the Web Mission Control & Admin server (default 127.0.0.1:8420)
 just wintermute ui

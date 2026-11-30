@@ -8,6 +8,9 @@ description: Package lifecycle, dependency resolution, and Straylight CLI/daemon
 
 # Freeside OS: Package Management & Deployment Specification
 
+> [!WARNING]
+> **Status: Under Development** — This specification is still under development and is subject to change. Currently, `straylight` implements `build` (`--pkg` / `--group`) and `install-pkg`; the `straylightd` daemon, `casync` distribution, `sync`/`update`/`diff`/`reset` commands, and QEMU/`swtpm`/HSM curator loop described below are not yet implemented.
+
 ## 1. Straylight CLI & Daemon Architecture
 
 Freeside splits package management and state mutations across two distinct domains: a lightweight, unprivileged user-space CLI front-end (`straylight`) and a privileged back-end system daemon (`straylightd`) activated on-demand via systemd socket operations.

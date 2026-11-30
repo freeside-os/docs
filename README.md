@@ -30,7 +30,7 @@ Freeside OS is structured using a multi-repository workspace layout:
 
 ## 2. Documentation Directory Structure
 
-The documentation is organized into **[Guides](guides/index.md)** (step-by-step developer manuals), **[Specifications](specifications/index.md)** (architectural rules), **[Reference](reference/index.md)** (schemas and profile catalogs), **[FLIPs](flips/index.md)** (Freeside Linux Improvement Proposals), and **[Vision & Ideation](ideation/index.md)**.
+The documentation is organized into **[Guides](guides/index.md)** (step-by-step developer manuals), **[Specifications](specifications/index.md)** (architectural rules), **[Reference](reference/index.md)** (schemas and profile catalogs), and **[FLIPs](flips/index.md)** (Freeside Linux Improvement Proposals).
 
 ### A. Guides
 *   **[Local Development](guides/local_development.md)**: Explains workspace checkouts, compiling the bootstrap sandbox, building `straylight`, `fstools`, and `installer`, building packages locally, running subproject test suites, and booting in QEMU.
@@ -53,6 +53,3 @@ The documentation is organized into **[Guides](guides/index.md)** (step-by-step 
 ### D. FLIPs
 *   **[FLIP-0001: Discoverable Partitions Specification (DPS)](flips/FLIP-0001-discoverable-partitions-spec.md)**: Zero-config early boot using systemd GPT auto-discovery (`root=gpt-auto`) and `@usr_gen0` default Btrfs subvolumes.
 *   **[FLIP-0000: Proposal Template](flips/FLIP-0000-template.md)**: Standard template for Freeside enhancement proposals.
-
-### E. Vision & Ideation
-*   **[Wintermute Platform Vision](ideation/wintermute_platform_vision.md)**: Long-term architectural vision for Wintermute as an autonomous OS engineering harness.

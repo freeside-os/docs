@@ -8,6 +8,9 @@ description: Declarative developer workstation subsystem, Btrfs snapshot lifecyc
 
 # Simstim: Declarative Developer Sandboxes
 
+> [!WARNING]
+> **Status: Under Development** — This specification is still under development and is subject to change. `simstim` is not yet implemented (`simstim/` is currently empty).
+
 Simstim is Freeside OS's native developer workstation subsystem. It maps lightweight, user-defined OCI runtime contexts directly onto our pristine, secure, and immutable musl-libc host.
 
 Instead of silently polluting the host or forcing global runtime overrides, Simstim uses a localized, explicit design: developers opt into their runtimes via a `.simstim` configuration file, and jump into their workspaces using a fast CLI utility (`simstim enter`).
