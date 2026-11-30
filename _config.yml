@@ -1,0 +1,76 @@
+title: Freeside OS
+description: Architecture, specifications, guides, and design proposals for Freeside OS.
+theme: just-the-docs
+
+url: "https://freeside-os.github.io"
+baseurl: "/docs"
+
+color_scheme: wintermute
+
+# Search
+search_enabled: true
+search:
+  heading_level: 2
+  previews: 3
+  rel_url: true
+  focus_shortcut_key: "k"
+
+# Navigation & anchors
+heading_anchors: true
+nav_enabled: true
+
+# Auxiliary links
+aux_links:
+  "Freeside OS on GitHub":
+    - "https://github.com/freeside-os"
+  "Docs Repository":
+    - "https://github.com/freeside-os/docs"
+aux_links_new_tab: true
+
+# Edit on GitHub
+gh_edit_link: true
+gh_edit_link_text: "Edit this page on GitHub"
+gh_edit_repository: "https://github.com/freeside-os/docs"
+gh_edit_branch: "main"
+gh_edit_view_mode: "tree"
+
+# Mermaid diagrams
+mermaid:
+  version: "10.9.3"
+  config:
+    theme: "dark"
+
+# Callouts
+callouts_level: quiet
+callouts:
+  note:
+    title: Note
+    color: purple
+  tip:
+    title: Tip
+    color: green
+  important:
+    title: Important
+    color: magenta
+  warning:
+    title: Warning
+    color: yellow
+  caution:
+    title: Caution
+    color: red
+
+# Plugins
+plugins:
+  - jekyll-relative-links
+
+relative_links:
+  enabled: true
+  collections: true
+
+# Exclude non-site files
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - README.md
+  - LICENSE
+  - .github
