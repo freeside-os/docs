@@ -1,3 +1,11 @@
+---
+layout: default
+title: Bootstrapping & Sandbox
+parent: Specifications
+nav_order: 2
+description: Reproducible rootfs bootstrapping and isolated build sandboxes.
+---
+
 # Freeside OS: Bootstrapping & Compiler Sandbox Specification
 
 ## 1. Overview & Objective
@@ -43,10 +51,10 @@ The assembly script runs on the development machine (outside of Docker) to creat
 *   **Process**:
     1.  Inspects the built tarballs under `build/packages/` and extracts those belonging to the `base` and `builder` groups into a staging directory.
     2.  Sets up the **UsrMerge** layout:
-        *   `/bin` $\rightarrow$ `usr/bin`
-        *   `/sbin` $\rightarrow$ `usr/bin`
-        *   `/lib` $\rightarrow$ `usr/lib`
-        *   `/lib64` $\rightarrow$ `usr/lib`
+        *   `/bin` → `usr/bin`
+        *   `/sbin` → `usr/bin`
+        *   `/lib` → `usr/lib`
+        *   `/lib64` → `usr/lib`
     3.  Creates system directories: `/tmp`, `/proc`, `/sys`, `/dev`, `/run`, `/var`, `/etc`, and `/root`.
     4.  Configures essential conveniences like `sh -> bash` and `python -> python3` symlinks.
     5.  Packs the rootfs into `build/bootstrap/sandbox-root.tgz` preserving file permissions and ownership (requires `sudo`). This is then manually copied (promoted) to `build/sandbox-root.tgz` to serve as the Stage 1 baseline.

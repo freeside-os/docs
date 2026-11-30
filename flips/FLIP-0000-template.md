@@ -1,4 +1,7 @@
 ---
+layout: default
+parent: FLIPs
+nav_order: 2
 flip: 0000
 title: "Proposal Title"
 authors: ["Author Name"]

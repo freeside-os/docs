@@ -1,3 +1,11 @@
+---
+layout: default
+title: Wintermute Platform Vision
+parent: Vision & Ideation
+nav_order: 1
+description: Architectural blueprint and operational vision for Wintermute as an autonomous agentic development harness.
+---
+
 # Wintermute: The Autonomous Agentic Platform for Freeside OS
 
 > [!NOTE]
@@ -44,10 +52,10 @@ graph TD
 | :--- | :--- | :--- |
 | **`packages/`** | TOML, Just, Musl sandbox | Package creation (`create`), Arch conversion (`import`), container builds (`fix`), dependency auditing (`review`), version bumps (`upgrade`), patch/minor auto-releases, major version authorization requests. |
 | **`straylight/`** | Rust, Tokio, IPC Sockets | Diagnostic `cargo check/clippy` fixes, daemon/client RPC contract verification, `casync` diff performance benchmarking. |
-| **`installer/`** | Rust, Ratatui, systemd-boot | Partitioning logic updates ([FLIP-0001](docs/flips/FLIP-0001-discoverable-partitions-spec.md)), QEMU headless Live ISO installation & boot verification. |
+| **`installer/`** | Rust, Ratatui, systemd-boot | Partitioning logic updates ([FLIP-0001](../flips/FLIP-0001-discoverable-partitions-spec.md)), QEMU headless Live ISO installation & boot verification. |
 | **`simstim/`** | Btrfs CoW, PTY, Linux Namespaces | Managing developer workstation sandboxes, serving as Wintermute's isolated runtime container for safe code execution. |
 | **`freesidectl`** | Rust (Planned CLI) | Bootstrapping command structure from concept/FLIPs, auto-implementing system management subcommands, maintaining shell completions. |
-| **`fstools/`** | Python, TOML, casync | Schema verification ([file_schemas.md](docs/reference/file_schemas.md)), repository catalog indexing (`channel.toml`, `trees/`), chunk verification. |
+| **`fstools/`** | Python, TOML, casync | Schema verification ([file_schemas.md](../reference/file_schemas.md)), repository catalog indexing (`channel.toml`, `trees/`), chunk verification. |
 
 ---
 
@@ -209,7 +217,7 @@ sequenceDiagram
    * Generates a failing test inside a `simstim` sandbox.
    * Iterates on code until tests pass, verifying zero regression.
 4. **FLIP (Specification) Implementation**:
-   * Parses architectural designs (e.g., [FLIP-0001](docs/flips/FLIP-0001-discoverable-partitions-spec.md)).
+   * Parses architectural designs (e.g., [FLIP-0001](../flips/FLIP-0001-discoverable-partitions-spec.md)).
    * Coordinates multi-repository changes across `installer`, `straylight`, and `freesidectl`.
    * Verifies changes end-to-end before submitting PRs.
 

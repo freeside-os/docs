@@ -1,3 +1,11 @@
+---
+layout: default
+title: Wintermute AI Harness
+parent: Guides
+nav_order: 5
+description: Operate and configure the Wintermute autonomous agentic development platform.
+---
+
 # Wintermute Platform Guide
 
 Wintermute is the autonomous agentic development platform and harness for Freeside OS. Built on the **Google Antigravity Python SDK** (`google-antigravity`), it automates development, package maintenance, testing, troubleshooting, and documentation workflows across all Freeside repositories (`packages`, `straylight`, `installer`, `fstools`, `wintermute`, and `docs`).
@@ -6,23 +14,23 @@ Wintermute is the autonomous agentic development platform and harness for Freesi
 
 ## 1. Hexagonal Architecture
 
-Wintermute follows a strict hexagonal architecture inside [wintermute/app/](../../wintermute/app):
+Wintermute follows a strict hexagonal architecture inside [wintermute/app/](https://github.com/freeside-os/wintermute/blob/main/app):
 
-1. **Domain ([wintermute/app/domain/](../../wintermute/app/domain)):** Pure core entities (`Task`, `WorkUnit`, `SubagentRun`, `PipelineTemplate`, `StageSpec`, `KnowledgeEntry`), token/USD cost calculators (`cost.py`), and diagnostic-preserving output/diff compaction (`text_compaction.py`).
-2. **Application Services & Ports ([wintermute/app/application/](../../wintermute/app/application)):**
-   - **Pluggable Pipeline Engine ([pipeline.py](../../wintermute/app/application/pipeline.py)):** Executes declarative stage-gate pipelines with isolated per-stage turns, complexity-scaled memory priming, SDK `@hooks.stop` gates, and pre-commit verification enforcement.
-   - **Single-Agent & Swarm Router ([single_agent_service.py](../../wintermute/app/application/single_agent_service.py)):** Routes user turns through `coordinator` (`hydrogen`, `low` thinking) for conversational Q&A, single-unit `dispatch_work_unit(..., fast_path=True)`, or context gathering + `escalate_to_tech_lead` handoff to `tech_lead` (`neon`, `high` thinking for decomposition and stage-gate failure recovery). Resumed orchestrator turns use `BudgetScope.FORWARD_LOOKING`. Explicit `--fast-path` / `fast_path:` skips orchestrator turns.
-   - **Cost Controller ([cost_service.py](../../wintermute/app/application/cost_service.py)):** Enforces task and daily USD budgets with pause/top-up resumption (`PAUSED_BUDGET`).
-   - **Knowledge Service ([knowledge_service.py](../../wintermute/app/application/knowledge_service.py)):** Provides context priming, explicit/automatic note capture, and target consolidation.
-3. **Outbound Adapters ([wintermute/app/adapters/outbound/](../../wintermute/app/adapters/outbound)):**
-   - **Antigravity SDK Harness ([antigravity_harness.py](../../wintermute/app/adapters/outbound/antigravity_harness.py)):** Maps role definitions to `LocalAgentConfig` (with upfront `ModelTarget` / `GeminiAPIEndpoint` / `VertexEndpoint` + `service_tier`), `LocalOpenAIAgentConfig`, or `LiteRTAgentConfig` with per-role `thinking_level`, `TemplatedSystemInstructions`, `CompactionConfig`, `RetryConfig`, `ToolOutputTruncationConfig`, `.wintermute/appdata` isolation (`app_data_dir`), deterministic tool/skill ordering, exact allowlist policies, raw build-command guards, scoped `SubagentConfig` wiring, `@hooks.pre_tool_call_decide` worktree materialization, `@hooks.post_tool_call` / `@hooks.on_tool_error` telemetry, `@hooks.on_interaction` structured selection, `sandbox_status` verification, and session continuation (`conversation_id`).
-   - **Just AST Synthesizer ([just_synthesizer.py](../../wintermute/app/adapters/outbound/just_synthesizer.py)):** Parses `just --dump --dump-format json` into typed Python `just_*` tools scoped per role and domain (with output compaction and per-recipe `build_locks`), plus `dispatch_work_unit` and `escalate_to_tech_lead`.
-   - **Worktree Manager ([worktree_manager.py](../../wintermute/app/adapters/outbound/worktree_manager.py)):** Manages ephemeral per-task workspaces (`.wintermute/worktrees/<task_id>` with lazy `git worktree add`, plus `--no-worktree` direct mode) and isolated `build/workspace/<task_id>` outputs.
-   - **SQLite Storage ([sqlite_storage.py](../../wintermute/app/adapters/outbound/sqlite_storage.py)):** Unified persistence for tasks, work units, subagent runs, audit events, cost ledger, model pricing cache, and hybrid `FTS5` + `sqlite-vec` memory.
-   - **Auto-Pricing Catalog ([pricing_catalog.py](../../wintermute/app/adapters/outbound/pricing_catalog.py)):** Syncs live model rates from `models.dev` with OpenRouter fallback and hardcoded emergency rates.
-4. **Inbound CLI, REPL & Web Mission Control ([wintermute/app/adapters/inbound/](../../wintermute/app/adapters/inbound)):**
-   - **CLI & REPL ([cli/main.py](../../wintermute/app/adapters/inbound/cli/main.py)):** Click + Rich terminal interface supporting `chat`, `exec`, `ui`, `sessions` (including `approve`), `budget`, `tools`, `pipelines`, `models`, and `memory`, displaying `active_server_lease` ownership when sessions run under the web server.
-   - **Web Mission Control & Admin Console ([web/__init__.py](../../wintermute/app/adapters/inbound/web/__init__.py)):** BlackSheep + Uvicorn + Jinja2 + vendored Pico CSS / HTMX / Alpine.js browser UI on `127.0.0.1:8420` with live SSE (`Last-Event-ID` replay), parallel `WorkUnit` inspection, inline HITL replies, `READY_FOR_REVIEW` diff review & Approve/Land (`ff` / `no-ff`), budget/pricing governance, lock/worktree operations, platform introspection, and hybrid memory administration. Non-loopback bindings require `WINTERMUTE_WEB_TOKEN`.
+1. **Domain ([wintermute/app/domain/](https://github.com/freeside-os/wintermute/blob/main/app/domain)):** Pure core entities (`Task`, `WorkUnit`, `SubagentRun`, `PipelineTemplate`, `StageSpec`, `KnowledgeEntry`), token/USD cost calculators (`cost.py`), and diagnostic-preserving output/diff compaction (`text_compaction.py`).
+2. **Application Services & Ports ([wintermute/app/application/](https://github.com/freeside-os/wintermute/blob/main/app/application)):**
+   - **Pluggable Pipeline Engine ([pipeline.py](https://github.com/freeside-os/wintermute/blob/main/app/application/pipeline.py)):** Executes declarative stage-gate pipelines with isolated per-stage turns, complexity-scaled memory priming, SDK `@hooks.stop` gates, and pre-commit verification enforcement.
+   - **Single-Agent & Swarm Router ([single_agent_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/single_agent_service.py)):** Routes user turns through `coordinator` (`hydrogen`, `low` thinking) for conversational Q&A, single-unit `dispatch_work_unit(..., fast_path=True)`, or context gathering + `escalate_to_tech_lead` handoff to `tech_lead` (`neon`, `high` thinking for decomposition and stage-gate failure recovery). Resumed orchestrator turns use `BudgetScope.FORWARD_LOOKING`. Explicit `--fast-path` / `fast_path:` skips orchestrator turns.
+   - **Cost Controller ([cost_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/cost_service.py)):** Enforces task and daily USD budgets with pause/top-up resumption (`PAUSED_BUDGET`).
+   - **Knowledge Service ([knowledge_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/knowledge_service.py)):** Provides context priming, explicit/automatic note capture, and target consolidation.
+3. **Outbound Adapters ([wintermute/app/adapters/outbound/](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound)):**
+   - **Antigravity SDK Harness ([antigravity_harness.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/antigravity_harness.py)):** Maps role definitions to `LocalAgentConfig` (with upfront `ModelTarget` / `GeminiAPIEndpoint` / `VertexEndpoint` + `service_tier`), `LocalOpenAIAgentConfig`, or `LiteRTAgentConfig` with per-role `thinking_level`, `TemplatedSystemInstructions`, `CompactionConfig`, `RetryConfig`, `ToolOutputTruncationConfig`, `.wintermute/appdata` isolation (`app_data_dir`), deterministic tool/skill ordering, exact allowlist policies, raw build-command guards, scoped `SubagentConfig` wiring, `@hooks.pre_tool_call_decide` worktree materialization, `@hooks.post_tool_call` / `@hooks.on_tool_error` telemetry, `@hooks.on_interaction` structured selection, `sandbox_status` verification, and session continuation (`conversation_id`).
+   - **Just AST Synthesizer ([just_synthesizer.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/just_synthesizer.py)):** Parses `just --dump --dump-format json` into typed Python `just_*` tools scoped per role and domain (with output compaction and per-recipe `build_locks`), plus `dispatch_work_unit` and `escalate_to_tech_lead`.
+   - **Worktree Manager ([worktree_manager.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/worktree_manager.py)):** Manages ephemeral per-task workspaces (`.wintermute/worktrees/<task_id>` with lazy `git worktree add`, plus `--no-worktree` direct mode) and isolated `build/workspace/<task_id>` outputs.
+   - **SQLite Storage ([sqlite_storage.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/sqlite_storage.py)):** Unified persistence for tasks, work units, subagent runs, audit events, cost ledger, model pricing cache, and hybrid `FTS5` + `sqlite-vec` memory.
+   - **Auto-Pricing Catalog ([pricing_catalog.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/pricing_catalog.py)):** Syncs live model rates from `models.dev` with OpenRouter fallback and hardcoded emergency rates.
+4. **Inbound CLI, REPL & Web Mission Control ([wintermute/app/adapters/inbound/](https://github.com/freeside-os/wintermute/blob/main/app/adapters/inbound)):**
+   - **CLI & REPL ([cli/main.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/inbound/cli/main.py)):** Click + Rich terminal interface supporting `chat`, `exec`, `ui`, `sessions` (including `approve`), `budget`, `tools`, `pipelines`, `models`, and `memory`, displaying `active_server_lease` ownership when sessions run under the web server.
+   - **Web Mission Control & Admin Console ([web/__init__.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/inbound/web/__init__.py)):** BlackSheep + Uvicorn + Jinja2 + vendored Pico CSS / HTMX / Alpine.js browser UI on `127.0.0.1:8420` with live SSE (`Last-Event-ID` replay), parallel `WorkUnit` inspection, inline HITL replies, `READY_FOR_REVIEW` diff review & Approve/Land (`ff` / `no-ff`), budget/pricing governance, lock/worktree operations, platform introspection, and hybrid memory administration. Non-loopback bindings require `WINTERMUTE_WEB_TOKEN`.
 
 ---
 
@@ -30,9 +38,9 @@ Wintermute follows a strict hexagonal architecture inside [wintermute/app/](../.
 
 Wintermute uses a clean three-tier configuration model:
 
-- **Platform & Pipeline Config ([wintermute.toml](../../wintermute/wintermute.toml) + `.wintermute/config.toml`):** Defines `[workspace]` (`app_data_dir`, `tool_output_max_tokens`), `[retry]` (`RetryConfig`), `[models.*]` profiles (Gemini with optional `service_tier`, Vertex, local OpenAI-compatible, LiteRT), `[agents.*]` defaults (`model`, `thinking_level`, `compaction_token_threshold`, and token/call budgets), `[cost]`, `[memory]`, `[concurrency.build_locks]`, and `[pipeline]` templates. Secrets and runtime environment overrides (such as `GEMINI_API_KEY` or `WINTERMUTE_MAX_TASK_USD`) are automatically loaded via `python-dotenv` from `.env`, `.wintermute/.env`, or `wintermute/.env` without overriding variables already exported in the shell.
-- **Role Definitions ([wintermute/agents/](../../wintermute/agents)):** Markdown files (`<role>.md`) with YAML frontmatter controlling `description`, `read_only`, optional `thinking_level` / `compaction_token_threshold`, default `skills`, `allowed_subagents`, `allowed_tools` (supporting `@domain`, `@read_only`, and globs), and `denied_tools`, paired with the role's system prompt body. Project-local overrides live in `.wintermute/agents/<role>.md`.
-- **Portable Skills ([wintermute/skills/](../../wintermute/skills)):** Follows the `agentskills.io` specification (`SKILL.md` with strict `name` and `description` frontmatter) passed via `skills_paths` for progressive disclosure and stage instruction injection.
+- **Platform & Pipeline Config ([wintermute.toml](https://github.com/freeside-os/wintermute/blob/main/wintermute.toml) + `.wintermute/config.toml`):** Defines `[workspace]` (`app_data_dir`, `tool_output_max_tokens`), `[retry]` (`RetryConfig`), `[models.*]` profiles (Gemini with optional `service_tier`, Vertex, local OpenAI-compatible, LiteRT), `[agents.*]` defaults (`model`, `thinking_level`, `compaction_token_threshold`, and token/call budgets), `[cost]`, `[memory]`, `[concurrency.build_locks]`, and `[pipeline]` templates. Secrets and runtime environment overrides (such as `GEMINI_API_KEY` or `WINTERMUTE_MAX_TASK_USD`) are automatically loaded via `python-dotenv` from `.env`, `.wintermute/.env`, or `wintermute/.env` without overriding variables already exported in the shell.
+- **Role Definitions ([wintermute/agents/](https://github.com/freeside-os/wintermute/blob/main/agents)):** Markdown files (`<role>.md`) with YAML frontmatter controlling `description`, `read_only`, optional `thinking_level` / `compaction_token_threshold`, default `skills`, `allowed_subagents`, `allowed_tools` (supporting `@domain`, `@read_only`, and globs), and `denied_tools`, paired with the role's system prompt body. Project-local overrides live in `.wintermute/agents/<role>.md`.
+- **Portable Skills ([wintermute/skills/](https://github.com/freeside-os/wintermute/blob/main/skills)):** Follows the `agentskills.io` specification (`SKILL.md` with strict `name` and `description` frontmatter) passed via `skills_paths` for progressive disclosure and stage instruction injection.
 
 ---
 
@@ -54,13 +62,13 @@ A work unit **cannot** commit if files were modified after the last passing `GAT
 
 Agents never run raw `cargo`, `pytest`, `straylight`, or `fstools` shell commands directly—`run_command` policies block those invocations and route agents through synthesized `just_*` tools (such as `just_pkg_verify`, `just_pkg_build`, `just_straylight_test`, `just_fstools_test`). Before executing writes or `just` targets affecting a sub-repo, Wintermute lazily materializes that sub-repo in the task worktree.
 
-Package recipes also integrate directly with [fstools/src/fstools/pkg.py](../../fstools/src/fstools/pkg.py) and [just/pkg.just](../../just/pkg.just) (`verify`, `verify-all`, `resolve`, `build`, `checksum`, `audit`, `logs`, `create`).
+Package recipes also integrate directly with [fstools/src/fstools/pkg.py](https://github.com/freeside-os/fstools/blob/main/src/fstools/pkg.py) and [just/pkg.just](https://github.com/freeside-os/freeside/blob/main/just/pkg.just) (`verify`, `verify-all`, `resolve`, `build`, `checksum`, `audit`, `logs`, `create`).
 
 ---
 
 ## 5. CLI & Operational Usage
 
-First, create a git-ignored `.env` file at the Freeside root from [.env-example](../../.env-example) and set `GEMINI_API_KEY` (or export it in your shell):
+First, create a git-ignored `.env` file at the Freeside root from [.env-example](https://github.com/freeside-os/freeside/blob/main/.env-example) and set `GEMINI_API_KEY` (or export it in your shell):
 
 ```bash
 cp .env-example .env
@@ -117,4 +125,4 @@ just wintermute test
 
 Inside `wintermute chat`, slash commands provide live inspection and control: `/sessions [n|<id>|show <id>|delete <id>|rename <id> <title>|resume <id>]`, `/resume <id|prefix|#n|latest>`, `/rename <title>`, `/new`, `/status [id]`, `/fast-path [on|off]`, `/wu-resume [id] [hint]`, `/wu-retry [id] [hint]`, `/history [n]`, `/retry [n]`, `/pipeline`, `/cost [id]`, `/budget +<amount> | daily [+]<amount> | reset [YYYY-MM]`, `/diff`, `/tools [role] [domain]`, `/memory [query]`, `/help`, and `/exit`.
 
-For architecture details, extension guides (how to add new agents, skills, tools, and pipelines), and the full SQLite Entity-Relationship (ER) schema, see [wintermute/docs/architecture.md](../../wintermute/docs/architecture.md) and [Wintermute Architecture Specification](../specifications/wintermute_architecture.md).
+For architecture details, extension guides (how to add new agents, skills, tools, and pipelines), and the full SQLite Entity-Relationship (ER) schema, see [wintermute/docs/architecture.md](https://github.com/freeside-os/wintermute/blob/main/docs/architecture.md) and [Wintermute Architecture Specification](../specifications/wintermute_architecture.md).

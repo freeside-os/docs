@@ -1,3 +1,11 @@
+---
+layout: default
+title: File Schemas
+parent: Reference
+nav_order: 2
+description: Authoritative schemas for manifests, tree definitions, and configuration files.
+---
+
 # Freeside OS: Configuration & Metadata Schemas
 
 This document serves as the single source of truth for file formats, manifests, and structured configurations used across the Freeside OS ecosystem.

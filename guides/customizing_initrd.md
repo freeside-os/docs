@@ -1,3 +1,11 @@
+---
+layout: default
+title: Customizing the Initrd
+parent: Guides
+nav_order: 4
+description: Customize the initramfs, build a custom CPIO, and repackage into a UEFI bootable UKI.
+---
+
 # Customizing the Freeside OS Early Userspace (Initramfs & UKI)
 
 Freeside OS utilizes a stateless, hermetic early boot process where systemd is loaded directly from a Unified Kernel Image (UKI) containing the kernel, command line parameters, and a compressed CPIO initramfs archive. 

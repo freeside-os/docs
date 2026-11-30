@@ -1,0 +1,15 @@
+---
+layout: default
+title: Reference
+nav_order: 4
+description: Authoritative schemas and registries for Freeside OS.
+---
+
+# Reference
+
+Machine-readable registries, configuration schemas, and file format specifications.
+
+## Contents
+
+1. [Profiles Registry](profiles_registry.md) — Supported system profiles and target configurations.
+2. [File Schemas](file_schemas.md) — YAML/JSON schemas for package manifests and configuration files.

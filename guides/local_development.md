@@ -1,3 +1,11 @@
+---
+layout: default
+title: Local Development
+parent: Guides
+nav_order: 1
+description: Set up your local development workspace, bootstrapping sandbox, and package recipes.
+---
+
 # Freeside OS: Local Development Guide
 
 This guide describes how to set up your local development workspace, build the bootstrapping compiler sandbox, develop package recipes, compile them locally, and test the operating system states.
@@ -97,7 +105,7 @@ You can use the local `straylight` binary to build packages. The CLI requires th
 
 ### D. Running the Wintermute AI Agent
 
-To use Wintermute from the workspace root, copy [.env-example](../../.env-example) to `.env` at the root directory, add your `GEMINI_API_KEY` (or configure Vertex AI / local models in [wintermute.toml](../../wintermute/wintermute.toml)), and run:
+To use Wintermute from the workspace root, copy [.env-example](https://github.com/freeside-os/freeside/blob/main/.env-example) to `.env` at the root directory, add your `GEMINI_API_KEY` (or configure Vertex AI / local models in [wintermute.toml](https://github.com/freeside-os/wintermute/blob/main/wintermute.toml)), and run:
 ```bash
 cp .env-example .env
 just wintermute chat
