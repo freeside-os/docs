@@ -51,5 +51,6 @@ The documentation is organized into **[Guides](guides/index.md)** (step-by-step 
 *   **[File Schemas](reference/file_schemas.md)**: Standard schemas for manifests (`package.manifest`, `packages.toml`, `tree.toml`, `channel.toml`, `trees/<tree_hash>.toml`, and `files.toml`).
 
 ### D. FLIPs
-*   **[FLIP-0001: Discoverable Partitions Specification (DPS)](flips/FLIP-0001-discoverable-partitions-spec.md)**: Zero-config early boot using systemd GPT auto-discovery (`root=gpt-auto`) and `@usr_gen0` default Btrfs subvolumes.
+*   **[FLIP-0002: Upstream-Signed UKIs & Secure Boot Generation Rollback](flips/FLIP-0002-secure-boot-generation-rollback.md)** *(Deferred)*: Deduplicated `/usr/lib/kernel/` → `/boot/EFI/freeside/` UKI staging, per-generation `systemd-boot` entries, and future zero-local-key Secure Boot via `LoaderEntrySelected`.
+*   **[FLIP-0001: Discoverable Partitions Specification (DPS)](flips/FLIP-0001-discoverable-partitions-spec.md)**: Zero-config early boot using systemd GPT auto-discovery (`root=gpt-auto`) and `@rootfs_gen0` default Btrfs subvolumes.
 *   **[FLIP-0000: Proposal Template](flips/FLIP-0000-template.md)**: Standard template for Freeside enhancement proposals.

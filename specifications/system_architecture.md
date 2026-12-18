@@ -148,11 +148,11 @@ For deployments utilizing UEFI Secure Boot:
 2.  It is cryptographically signed using private distribution keys via `sbctl` or standard Hardware Security Modules (HSMs).
 3.  The matching public certificate is enrolled in the local machine's firmware database (`db`). Secure boot verifies the image integrity before executing the kernel.
 
-### The ESP Deployment Vector
-During a kernel-related system update, `straylight` bypasses all classic boot setup stages:
-1.  It downloads the pre-built `freeside-linux-vmlinuz.efi` via `casync`.
-2.  It writes the image directly into `/boot/EFI/Linux/freeside-linux-atomic.efi`.
-3.  On reboot, `systemd-boot` natively reads the folder, identifies the new OS release metadata inside the UKI binary, and presents it as the primary boot target.
+### The ESP Deployment Vector ([FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md))
+During a system update, `straylightd` updates the boot target without re-signing UKI PE binaries on the target machine:
+1.  It extracts the pre-signed `uki-<kver>.efi` artifact from the `linux-uki` package and stages it atomically (`temp` + `fsync` + `rename`) into `/boot/EFI/freeside/uki-<kver>.efi`.
+2.  It writes a per-generation Type #1 Boot Loader Specification drop-in at `/boot/loader/entries/freeside-<gen>-<short_sha>.conf` pointing `efi /EFI/freeside/uki-<kver>.efi` with `options rootflags=subvol=@rootfs_<gen>_<short_sha>` (selecting the immutable Btrfs generation under Phase 1; Phase 2 embeds per-tree cmdline addons).
+3.  It atomically updates `default freeside-<gen>-<short_sha>.conf` in `/boot/loader/loader.conf`, keeping prior generation entries intact in the `systemd-boot` menu for rollback.
 
 ---
 
@@ -164,9 +164,9 @@ The **freeside-installer** (`freeside-install`) is a declarative, interactive TU
 graph TD
     boot["Freeside Live ISO Boot"]
     partition["Partition & format targets<br/>(EFI System Partition + DPS Root Type UUID + LUKS2 Btrfs)"]
-    subvol["Build Btrfs Subvolume Tree<br/>• Create @usr_gen0, @var, (optional @home)<br/>• Set @usr_gen0 as default Btrfs subvolume"]
+    subvol["Build Btrfs Subvolume Tree<br/>• Create @rootfs_gen0, @var, (optional @home)<br/>• Set @rootfs_gen0 as default Btrfs subvolume"]
     seed["Hydrate Target Rootfs<br/>(Extract compiled base & system package tarballs)"]
-    kernel["Deploy Unified Kernel Image (UKI)<br/>(Copy UKI to /boot/EFI/Linux/freeside.efi & /boot/EFI/BOOT/BOOTX64.EFI)"]
+    kernel["Deploy Unified Kernel Image (UKI)<br/>(Stage /boot/EFI/freeside/uki-kver.efi + loader/entries/freeside-gen0.conf)"]
     tpm["Enroll cryptographically bound keys<br/>(Binds LUKS2 keys to physical Hardware TPM2)"]
     state["Configure System Identity & State<br/>(Hostname, locale, root/user accounts, OverlayFS /etc)"]
 
@@ -184,69 +184,36 @@ graph TD
     *   **Partition 1:** FAT32 (EFI System Partition, ESP), mounted to `/boot`.
     *   **Partition 2:** Assigned the systemd Discoverable Partitions Specification (DPS) Linux root (x86-64) type UUID (`4f68bce3-e8cd-4db1-96e7-fbcaf984b709`) and formatted with LUKS2 (`argon2id`) containing the Btrfs pool.
 2.  **Subvolume Layout Creation:** Configures the Btrfs pool layout (`compress=zstd:3`):
-    *   `@usr_gen0` (initial immutable system generation, set as the default Btrfs subvolume via `btrfs subvolume set-default`)
+    *   `@rootfs_gen0` (initial immutable system generation, set as the default Btrfs subvolume via `btrfs subvolume set-default`)
     *   `@var` (persistent local storage, mounted read-write)
     *   `@home` (optional dedicated user home subvolume)
 3.  **System Hydration Phase:** Extracts the local package archives (`base` and `system` groups) and initializes UsrMerge symlinks and `/var/lib/freeside/mutable-etc` OverlayFS directories.
-4.  **Bootstrapping the UKI:** Installs `systemd-boot` via `bootctl` and copies the pre-built Unified Kernel Image (`uki-*.efi`) to `/boot/EFI/Linux/freeside.efi` (for Type #2 auto-discovery) and `/boot/EFI/BOOT/BOOTX64.EFI` (UEFI default fallback path).
+4.  **Bootstrapping the UKI ([FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md)):** Installs `systemd-boot` via `bootctl`, copies the pre-built Unified Kernel Image (`uki-<kver>.efi`) to `/boot/EFI/freeside/uki-<kver>.efi` and `/boot/EFI/BOOT/BOOTX64.EFI` (UEFI default fallback path), and writes `/boot/loader/entries/freeside-gen0.conf` plus `/boot/loader/loader.conf`.
 5.  **TPM2 & Encryption Binding:** Optionally binds the LUKS2 decryption key directly to the machine's Hardware TPM2 chip utilizing `systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7`.
 
 ---
 
 ## 7. Transactional Update & Rollback Flow
 
-### Operator Flow: System Update (`straylight update`)
-
-The update routine is a metadata-only transaction. It polls upstream stable registry structures and mutates the desired local system profile configurations to point at the latest distribution tree.
-
-```mermaid
-graph TD
-    op["Operator: straylight update"]
-    download["Download channel.toml from stable endpoint"]
-    parse["Parse latest_tree hash (e.g., 'f81a8b92...')"]
-    compare["Compare latest_tree with system.tree in /etc/freeside/packages.toml"]
-    matches["Exit: No updates required"]
-    diverges["Diverges:<br/>1. Download trees/f81a8b92...toml to local metadata cache<br/>2. Modify /etc/freeside/packages.toml: Set [system] tree = 'f81a8b92...'"]
-
-    op --> download
-    download --> parse
-    parse --> compare
-    compare -->|Matches| matches
-    compare -->|Diverges| diverges
-```
-
-*Note: After running update, the active operating environment is not modified. `/etc/freeside/tree.toml` remains set to the old active generation until a successful synchronization is executed.*
+Freeside treats the entire distribution tree (`<tree_hash>`) as a single atomic version unit. By default, systems track `latest_tree` from `channel.toml`; rolling back a package or system update means either selecting an earlier `freeside-<gen>-<short_sha>.conf` entry in `systemd-boot` or pinning `tree = "<tree_hash>"` in `/etc/freeside/packages.toml`.
 
 ### Operator Flow: System Synchronization (`straylight sync`)
 
-This command reconciles the physical, running system with the desired target state specified in `/etc/freeside/packages.toml`. By referencing `/etc/freeside/tree.toml`, `straylight` calculates the explicit delta, downloads only the modified chunks, and implements a transactional Btrfs subvolume swap.
+`straylight sync` connects over Varlink (`/run/straylightd.sock`) to `straylightd` (authorized via Polkit or `uid == 0` fast-path), performs 3-way Merkle reconciliation across desired state (`/etc/freeside/packages.toml`), installed state (`/usr/lib/freeside/tree.toml`), and the upstream repo (`channel.toml` → `trees/<tree_hash>.toml`), and executes an atomic Btrfs generation swap:
 
 ```mermaid
-graph TD
-    start["Operator triggers 'straylight sync'"]
-    read["Read /etc/freeside/packages.toml &amp; /etc/freeside/tree.toml"]
-    delta["Generate Transaction Delta: Compute required package index updates"]
-    snap["Take Btrfs snapshot of /usr &rarr; /usr.next<br/>(CoW: instant, 0 bytes)"]
-    rw["Set /usr.next subvolume property: ro = false"]
-    casync["Run casync differential extraction directly into /usr.next<br/>• Reconciles /usr.next files to match targeted caidx configurations"]
-    align["Align /etc lower directories: Ensure /usr.next/share/freeside/etc is seeded"]
-    lock["Lock state &amp; Generate tree.toml mapping the newly active system state<br/>• Writes tree.toml to OverlayFS upperdir: /var/lib/freeside/mutable-etc/freeside/tree.toml (mode 0444)"]
-    ro["Protect snapshot state: Set /usr.next subvolume property: ro = true"]
-    rename["Rename subvolume: /usr.next &rarr; /usr_f81a8b92..."]
-    boot["Set default Btrfs subvolume boot target to /usr_f81a8b92..."]
-    sync_uki["Sync UEFI UKI executable to EFI System Partition (ESP) if kernel changed"]
-
-    start --> read
-    read --> delta
-    delta --> snap
-    snap --> rw
-    rw --> casync
-    casync --> align
-    align --> lock
-    lock --> ro
-    ro --> rename
-    rename --> boot
-    boot --> sync_uki
+flowchart TD
+    start["Operator triggers 'straylight sync'"] --> lock["Acquire flock &amp; recover any stale staging state"]
+    lock --> read["3-way diff: packages.toml + /usr/lib/freeside/tree.toml + channel.toml / trees/hash.toml"]
+    read --> changed{"Delta non-empty?"}
+    changed -->|No| noop["Exit 0 (already up to date)"]
+    changed -->|Yes| dl["Download &amp; SHA256-verify tarballs into /var/cache/straylight/packages"]
+    dl --> pool["Mount Btrfs subvolid=5 at /run/straylight/pool (RAII Drop guard)"]
+    pool --> snap["Snapshot @rootfs_current &rarr; @rootfs.next (CoW) &amp; set ro = false"]
+    snap --> apply["Remove dropped pkgs via db/*.files; extract updates, run declarative triggers &amp; write tree.toml"]
+    apply --> seal["Seal @rootfs.next ro = true, rename &rarr; @rootfs_gen_hash, btrfs filesystem sync"]
+    seal --> uki["Stage /boot/EFI/freeside/uki-kver.efi &amp; /boot/loader/entries/freeside-gen-hash.conf"]
+    uki --> boot["Update loader.conf default, set default Btrfs subvolume &amp; clear sync-state.toml"]
 ```
 
-*If any failures occur during index replication or subvolume population, the transaction is canceled and the default subvolume boot target remains completely unmutated.*
+* **Failure & Power-Loss Atomicity:** Any error during download, extraction, or declarative trigger execution triggers the RAII `BtrfsPoolGuard` to delete `@rootfs.next` and unmount `/run/straylight/pool`, leaving the active generation and default subvolume untouched. On boot after an unexpected power loss, `straylight-recover.service` (`ConditionPathExists=/var/lib/freeside/sync-state.toml`) runs `/usr/libexec/straylightd --recover-oneshot` to clean up any partial `@rootfs.next`, `*.straylight_tmp`, or orphaned loader/UKI artifacts.

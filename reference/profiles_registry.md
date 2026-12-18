@@ -9,50 +9,54 @@ description: System profile inheritance hierarchy and package group catalogs.
 # Freeside OS: System Profiles & Package Registry
 
 > [!NOTE]
-> **Future State Specification**
-> System profiles (and the inheritance configuration in `system/profiles.toml`) are part of the planned release orchestrator features and are **not yet implemented**. 
-> 
-> Currently, the system uses **Package Groups** (defined inside each package's `package.manifest`) as a mid-step to classify software. The compilation orchestrator (`straylight`) reads these groups (e.g., `base`, `builder`, `system`) to determine compile order. Once system profiles are implemented, they will define sets of groups mapping to target profiles (e.g. `Server` profile comprising `base` + `system` + `server` groups).
+> **Implementation Status:** System profile inheritance is defined in `system/profiles.toml` (`core` → `server` → `dev`) and resolved into `trees/<tree_hash>.toml` by `fstools repo generate`. A post-launch `desktop` Wayland profile is planned.
 
-System profiles represent curated package collection baselines. Rather than maintaining static configuration templates in files, profiles are configured compositionally, and then compiled and flattened directly into each content-addressable upstream tree manifest (`trees/<tree_hash>.toml`). This ensures that the baseline dependencies for any profile remain strictly tied to, and validated against, a specific tree generation.
+System profiles represent curated package collection baselines. Profiles are configured compositionally in `system/profiles.toml`, and then compiled and flattened directly into each upstream tree manifest (`trees/<tree_hash>.toml`) with all transitive runtime dependencies expanded.
 
 ---
 
 ## 1. Profile Inheritance & Dependency Flow
 
-Freeside minimizes composition bloat by strictly passing packages down an inheritance chain. When a node targets a specific profile, it implicitly acquires all packages from the parent layers:
+Freeside minimizes composition bloat by passing packages down a single inheritance chain:
 
 ```mermaid
-graph TD
-    bootstrap[bootstrap Core System] --> builder[builder Compilers]
-    bootstrap --> server[server Headless]
-    server --> desktop[desktop Wayland]
+flowchart TD
+    core["core (base + system + linux-modules)"] --> server["server (+ server + openssh)"]
+    server --> dev["dev (+ builder)"]
+    server -. "Post-Launch" .-> desktop["desktop (Wayland)"]
 ```
 
 ---
 
-## 2. Workspace Profile Ingestion Flow (Planned)
+## 2. Release Repository Generation (`fstools repo generate`)
 
-During a system-wide release build, the compilation coordinator will execute the following mapping step:
-1.  Parses `system/profiles.toml`.
-2.  Resolves inheritance nodes (e.g., recursive dependencies for `desktop` inherit everything in `server` and `core`).
-3.  Verifies every listed dependency is compiled successfully in the current release batch.
-4.  Generates a fully resolved flat array representing that profile, writing it directly to the target `trees/<tree_hash>.toml` manifest.
+During release metadata generation (`fstools/src/fstools/repo.py`):
+1. Parses `system/profiles.toml`.
+2. Resolves inheritance chains (`core` → `server` → `dev`) with cycle detection, expanding package `groups` + explicit `packages` + transitive **runtime** dependencies (never build-only dependencies).
+3. Indexes all compiled `.tar.gz` packages (and optional UKI) and computes a deterministic Merkle root (`<tree_hash>`).
+4. Writes `channel.toml` and `trees/<tree_hash>.toml` with pre-flattened `[profiles.<name>]` package lists.
 
 ---
 
-## 3. Profiles Configuration: `system/profiles.toml` (Planned)
-
-This file uses composition and inheritance to keep profile configurations modular and DRY:
+## 3. Active Profiles Configuration: `system/profiles.toml`
 
 ```toml
 [profiles.core]
-description = "Minimal baseline tools"
-packages = ["musl", "uutils-coreutils", "systemd", "straylight"]
+description = "Minimal bootable Freeside OS core system"
+groups = ["base", "system"]
+packages = ["linux-modules"]
 
 [profiles.server]
+description = "Headless server with containers, shells, and network diagnostics"
 inherits = "core"
-packages = ["podman", "fish", "neovim", "tmux"]
+groups = ["server"]
+packages = ["openssh"]
+
+[profiles.dev]
+description = "Self-hosting Freeside development workstation"
+inherits = "server"
+groups = ["builder"]
+packages = []
 ```
 
 ---

@@ -29,16 +29,16 @@ Assign exact DPS Partition Type UUIDs during disk partitioning:
 - **EFI System Partition**: `c12a7328-f81f-11d2-ba4b-00a0c93ec93b`
 
 ### 2. Default Btrfs Subvolume
-Designate `@usr_gen0` as the default Btrfs subvolume during filesystem creation:
+Designate `@rootfs_gen0` as the default Btrfs subvolume during filesystem creation:
 ```bash
-btrfs subvolume set-default /mnt/freeside-install/@usr_gen0
+btrfs subvolume set-default /mnt/freeside-install/@rootfs_gen0
 ```
 
-### 3. Type #2 UKI Auto-Discovery
-Deploy the UKI PE binary directly to `/boot/EFI/Linux/freeside.efi` (and `/boot/EFI/BOOT/BOOTX64.EFI` for UEFI fallback) with `root=gpt-auto` embedded in the UKI `.cmdline` section, requiring only a minimal `/boot/loader/loader.conf` (`timeout 3`).
+### 3. UKI Staging & Multi-Generation Boot Entries
+> **Note:** Superseded in part by [FLIP-0002](FLIP-0002-secure-boot-generation-rollback.md) Phase 1. While `root=gpt-auto` remains embedded in the UKI `.cmdline` section for DPS partition discovery, UKIs are now staged under `/boot/EFI/freeside/uki-<kver>.efi` (with `/boot/EFI/BOOT/BOOTX64.EFI` for UEFI fallback) and paired with per-generation `/boot/loader/entries/freeside-*.conf` entries (`options rootflags=subvol=@rootfs_*`) so every Btrfs generation is independently selectable from `systemd-boot`.
 
 ## Implementation
 
 1. **Storage Service**: `StorageService.set_root_partition_type` applies the DPS Linux Root (x86-64) GPT Partition Type UUID via `sfdisk --part-type`.
-2. **Btrfs Service**: `BtrfsService.create_subvolumes` executes `btrfs subvolume set-default` on `@usr_gen0`.
-3. **Bootloader Service**: `BootloaderService.deploy_uki` copies the UKI to `/boot/EFI/Linux/freeside.efi` and `/boot/EFI/BOOT/BOOTX64.EFI` and writes `/boot/loader/loader.conf`.
+2. **Btrfs Service**: `BtrfsService.create_subvolumes` executes `btrfs subvolume set-default` on `@rootfs_gen0`.
+3. **Bootloader Service**: `BootloaderService.deploy_uki` copies the UKI to `/boot/EFI/freeside/uki-<kver>.efi` and `/boot/EFI/BOOT/BOOTX64.EFI`, and writes `/boot/loader/entries/freeside-gen0.conf` plus `/boot/loader/loader.conf` (per [FLIP-0002](FLIP-0002-secure-boot-generation-rollback.md)).

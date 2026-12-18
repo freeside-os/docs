@@ -66,12 +66,13 @@ package:
 
 ## 3. Host Desired Target State (`/etc/freeside/packages.toml`)
 
-Stored on client nodes to declare the target profile, active tree hash, and any localized packages.
+Stored in the `/etc` OverlayFS upperdir to declare the target profile, optional pinned tree hash, optional repository URL override, and additive applications. `straylight sync` never mutates this file.
 
 ```toml
 [system]
-profile = "desktop"                      # string: baseline system profile
-tree = "<tree_hash>"                     # string: expected target tree commit hash
+profile = "dev"                          # string: baseline system profile
+# tree = "<tree_hash>"                   # optional string: omit (or "latest") to track channel; set to pin/rollback
+# repo = "http://10.0.2.2:8000"          # optional string: overrides /usr/lib/freeside/repos.toml
 
 [packages]
 apps = [                                 # array of strings: additive remote packages
@@ -80,68 +81,149 @@ apps = [                                 # array of strings: additive remote pac
 ]
 
 [packages.local.zlib]                    # table: local package staging overrides
-path = "/var/cache/straylight/packages/zlib-1.3.1.tar.gz"
+path = "/var/cache/straylight/packages/zlib-1.3.1-1.tar.gz"
 version = "1.3.1"
+sha256 = "<tarball_sha256_hex>"          # required: verified before extraction
 ```
 
 ---
 
-## 4. Host Active State Ledger (`/etc/freeside/tree.toml`)
+## 3b. Default Repository Configuration (`/usr/lib/freeside/repos.toml`)
 
-Generated automatically by `straylightd` after a successful synchronization. Read-only (`0444`).
+OS-owned default upstream channel and repository base URL.
+
+```toml
+[default]
+channel = "stable"
+url = "https://repo.freeside.os/stable"
+# keys_dir = "/usr/lib/freeside/keys"    # optional: directory of trusted *.pub Ed25519 keys
+# allow_unsigned = false                 # dev-only escape hatch
+# allow_insecure_http = false            # dev-only escape hatch (loopback http allowed)
+```
+
+---
+
+## 4. Host Actual State Ledger (`/usr/lib/freeside/tree.toml`)
+
+Generated automatically by `straylightd` inside each `@rootfs_<gen>_<hash>` generation before sealing `ro = true`. Because it lives inside `/usr`, rolling back a Btrfs generation automatically rolls back the active state ledger.
 
 ```toml
 tree = "<tree_hash>"                     # string: currently active tree hash
-synced_at = 2026-06-18T10:44:47Z         # datetime: synchronization timestamp
+profile = "dev"                          # string: profile synced in this generation
+synced_at = "1765911600"                 # string: UTC unix timestamp of synchronization
+channel_sequence = 1                     # integer: monotonic anti-rollback channel sequence
+desired_apps = ["kitty"]                 # array of strings: desired apps at sync time
 
-[packages]                               # table: packages present on the system
-musl = "1.2.5-1"
-uutils = "0.0.28-1"
-systemd = "260.2"
+[local_overrides]                        # map: pkg -> sha256 of local overrides at sync time
+
+[packages.musl]                          # table: packages present in this generation
+version = "1.2.6"
+sha256 = "<tarball_sha256_hex>"
 ```
 
 ---
 
 ## 5. Remote Distribution Channel State (`channel.toml`)
 
-Maintained on upstream CDN endpoints to indicate the latest stable release targets.
+Maintained on upstream CDN/HTTP endpoints (with detached Ed25519 signature `channel.toml.sig` over `"freeside-channel-v1\n"` + raw bytes) to indicate the latest stable release targets.
 
 ```toml
 channel = "stable"                       # string: channel identifier ('stable' | 'beta')
-updated_at = 2026-06-18T12:00:00Z        # datetime: upstream update timestamp
+updated_at = "2026-12-16T19:00:00Z"      # string: upstream update timestamp (UTC ISO-8601)
 latest_tree = "<tree_hash>"              # string: latest stable tree hash
-latest_uki_sha256 = "<sha256_hex>"       # string: checksum of Unified Kernel Image
+sequence = 1                             # integer: monotonic anti-rollback sequence number
+tree_sha256 = "<sha256_hex>"             # string: SHA256 of trees/<tree_hash>.toml
 ```
 
 ---
 
 ## 6. Upstream Tree Manifest (`trees/<tree_hash>.toml`)
 
-Maintained on upstream mirrors. Maps release-wide packages to their content-addressable indices.
+Maintained on upstream mirrors (with detached Ed25519 signature `trees/<tree_hash>.toml.sig` over `"freeside-tree-v1\n"` + raw bytes). Maps pre-flattened profiles and release-wide packages to their verified `.tar.gz` artifacts (and optional post-launch `casync` `.caidx` indices).
 
 ```toml
-tree = "<tree_hash>"                     # string: tree hash identifier
+tree = "<tree_hash>"                     # string: deterministic Merkle root identifier
 
-[profiles.desktop]                       # table: profile package compositions
-packages = ["musl", "systemd", "mesa"]
+[profiles.dev]                           # table: pre-flattened profile package compositions
+packages = ["musl", "systemd", "openssh", "rust"]
 
-[packages.musl]                          # table: package index routes
-version = "1.2.5-1"
-caidx = "packages/musl-1.2.5-1.caidx"
+[packages.musl]                          # table: package artifact metadata
+version = "1.2.6"
+tarball = "packages/musl-1.2.6-1.tar.gz"
+sha256 = "<tarball_sha256_hex>"
+size = 1048576                           # integer: exact tarball size in bytes
+# caidx = "packages/musl-1.2.6-1.caidx"  # optional: post-launch casync index
 ```
 
 ---
 
 ## 7. Package Files Listing Schema (`meta/files.toml`)
 
-Included inside compiled package tarballs at `meta/files.toml` to list contents and permission hashes.
+Included inside compiled package tarballs at `meta/files.toml` to list regular files, symlinks, and hardlinks. `type` defaults to `"file"` if omitted.
 
 ```toml
 [[files]]
 path = "./usr/bin/kitty"                 # string: relative target path
-sha256 = "<sha256_hex>"                  # string: file verification hash
-size = 1048576                           # integer: size in bytes
-mode = "0755"                            # string: UNIX file mode
+type = "file"                            # string: 'file' | 'symlink' | 'hardlink'
+sha256 = "<sha256_hex>"                  # string: file verification hash (for type = 'file')
+size = 1048576                           # integer: size in bytes (for type = 'file')
+mode = "0755"                            # string: UNIX file mode (for type = 'file')
 uid = 0                                  # integer: owner UID
 gid = 0                                  # integer: owner GID
+
+[[files]]
+path = "./usr/lib/systemd/system/sockets.target.wants/straylightd.socket"
+type = "symlink"
+target = "../straylightd.socket"
+uid = 0
+gid = 0
+
+[[files]]
+path = "./usr/bin/kitty-hard"
+type = "hardlink"
+target = "./usr/bin/kitty"
+```
+
+---
+
+## 8. Sync Transaction WAL (`/var/lib/freeside/sync-state.toml`)
+
+Transient Write-Ahead Log maintained by `straylightd` during a `sync` transaction and removed upon clean commit. Its presence at boot triggers `straylight-recover.service` (`ConditionPathExists=/var/lib/freeside/sync-state.toml`) to clean up any interrupted staging artifacts.
+
+```toml
+state = "staging"                        # string: 'staging' | 'committing' | 'committed'
+prev_gen = "@rootfs_gen0"                # string: active generation before sync
+target_gen = "@rootfs_1_a1b2c3d4"        # optional string: target generation name
+target_entry = "freeside-1-a1b2c3d4.conf" # optional string: /boot/loader/entries/ filename
+staged_uki = "uki-7.1.3.efi"             # optional string: newly staged UKI filename
+```
+
+---
+
+## 9. Package File Ownership Database (`/usr/lib/freeside/db/<pkg>.files`)
+
+Pacman-style newline-delimited list of all relative paths (regular files, symlinks, and hardlinks, with `/etc/...` relocated to `usr/share/freeside/etc/...`) owned by `<pkg>` inside a generation.
+
+```text
+usr/bin/straylight
+usr/lib/freeside/repos.toml
+usr/lib/systemd/system/sockets.target.wants/straylightd.socket
+usr/lib/systemd/system/straylightd.service
+usr/lib/systemd/system/straylightd.socket
+usr/libexec/straylightd
+usr/share/polkit-1/actions/org.freeside.straylight.policy
+```
+
+---
+
+## 10. Declarative Phase A Trigger (`/usr/lib/freeside/triggers/<name>.toml`)
+
+Installed by base packages into `/usr/lib/freeside/triggers/*.toml` and executed once inside `@rootfs.next` via `unshare --net --ipc --uts --root=...` (falling back to `chroot`) + `env_clear()` when any `added ∪ updated ∪ removed` path matches a `watch` glob. Optional `for_each_dir` expands `exec` once per sorted subdirectory under that relative path (e.g. `usr/lib/modules/<kver>` for `depmod -a`).
+
+```toml
+[trigger]
+name = "systemd-hwdb"
+watch = ["usr/lib/udev/hwdb.d/*"]
+exec = ["/usr/bin/systemd-hwdb", "--usr", "update"]
+# for_each_dir = "usr/lib/modules"       # optional: appends each sorted subdir name to exec
 ```
