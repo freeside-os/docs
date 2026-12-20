@@ -50,7 +50,7 @@ To minimize resident memory footprint, `straylightd` is activated on demand:
 On every accepted connection, `straylightd` captures peer `(pid, uid, gid)` via `SO_PEERCRED` and opens a `pidfd` (`pidfd_open` with before/after `/proc/<pid>/stat` start-time verification):
 
 * **Root Fast-Path (`uid == 0`):** Immediately authorized without a D-Bus round-trip.
-* **Non-Root Callers:** `straylightd` calls `polkitd` (`org.freedesktop.PolicyKit1.Authority.CheckAuthorization`) over system D-Bus with `pidfd` + `uid`, structured `details`, and a unique `cancellation_id` (cancelled via `CancelCheckAuthorization` if the client disconnects mid-prompt):
+* **Non-Root Callers:** `straylightd` calls `polkitd` (`org.freedesktop.PolicyKit1.Authority.CheckAuthorization`) over system D-Bus with `pidfd` + `uid`, structured `details`, and a unique `cancellation_id` (cancelled via `CancelCheckAuthorization` if the client disconnects mid-prompt). `polkit/10-straylight.rules` (`/usr/share/polkit-1/rules.d/10-straylight.rules`) grants passwordless access to users in the `wheel` group; non-`wheel` callers fall back to `org.freeside.straylight.policy` (`auth_admin` / `auth_admin_keep` via an active Polkit authentication agent):
   * `org.freeside.straylight.sync` (`allow_active = auth_admin_keep`, implies `manage-packages`)
   * `org.freeside.straylight.manage-packages` (`allow_active = auth_admin_keep`)
   * `org.freeside.straylight.prune` (`allow_active = auth_admin`)
