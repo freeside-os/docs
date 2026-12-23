@@ -40,8 +40,8 @@
 * `fsdev ci [repo]` — Full lint + test across all repos by default, or pass a repo name / `--path <dir>`.
 
 ### Focused Toolboxes & Plumbing
-* `fsdev pkg ...` — Package authoring & inspection (`verify`, `resolve`, `info`, `list`, `create`, `check-updates`, `audit`, `checksum`, `logs`).
-* `fsdev disk ...` — Target disk / USB drive tools (`inspect`, `update-uki`).
+* `fsdev utils pkg ...` — Package authoring & inspection (`verify`, `resolve`, `info`, `list`, `create`, `check-updates`, `audit`, `checksum`, `logs`).
+* `fsdev utils disk ...` — Target disk / USB drive tools (`inspect`, `update-uki`).
 * `fsdev git ...` — Multi-repo git (`status`, `diff`, `pull`, `tag`).
 * `fsdev setup` — Bootstrap workspace & clone repos from `freeside.toml`.
 * `fsdev mcp` — Multiplexed async stdio MCP server.
