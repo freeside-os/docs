@@ -56,9 +56,9 @@ Freeside OS bootstrapping is a two-stage process:
     ```
 
 3.  **Stage 1: Pure Sandbox Recompilation & Assembly**
-    Once the `base` and `builder` package groups are compiled inside the isolated Freeside sandbox (`just pkg::build-group base` and `just pkg::build-group builder`), assemble the pure `build/sandbox-root.tgz` archive using `fstools`:
+    Once the `base` and `builder` package groups are compiled inside the isolated Freeside sandbox (`./fsdev pkg build --group base` and `./fsdev pkg build --group builder`), assemble the pure `build/sandbox-root.tgz` archive using `./fsdev`:
     ```bash
-    just sandbox::build       # Or use aliases: just build-sandbox / just sys::build-sandbox
+    ./fsdev sandbox build
     ```
 
 ### B. Compiling Developer & System Binaries
@@ -67,19 +67,19 @@ Each subproject provides its own `justfile` exposed as a module from the root or
 
 *   **Straylight CLI (`build/straylight`):**
     ```bash
-    just straylight::build    # Or use alias: just build-straylight
+    ./fsdev build straylight
     ```
 *   **Fstools ZipApp (`build/fstools` & synced to `packages/fstools/`):**
     ```bash
-    just fstools::build
+    ./fsdev build fstools
     ```
 *   **Installer ZipApp (`build/freeside-install`):**
     ```bash
-    just installer::build     # Or use alias: just build-installer
+    ./fsdev build installer
     ```
 *   **Run All Unit Test Suites:**
     ```bash
-    just test-all
+    ./fsdev test --all
     ```
 
 ### C. Compiling Packages Locally
@@ -120,12 +120,12 @@ See the [Wintermute Platform Guide](wintermute.md) for full CLI options, REPL sl
 
 To clean temporary workspaces, Cargo build outputs, and transient build sandboxes:
 ```bash
-just sys::clean           # Or use alias: just clean
+./fsdev clean
 ```
 
 To purge compiled user-space packages stored under `build/packages/`:
 ```bash
-just pkg::clean           # Or use alias: just clean-packages
+./fsdev live clean
 ```
 
 ---
@@ -136,11 +136,11 @@ To build and boot the live system image in a QEMU virtual machine:
 1.  Ensure you have `qemu-system-x86_64` and `edk2-ovmf` (UEFI firmware) installed on your development machine.
 2.  Build the live ISO:
     ```bash
-    just live::build
+    ./fsdev live build
     ```
 3.  Boot the ISO in QEMU:
     ```bash
-    just live::run
+    ./fsdev live run
     ```
 4.  This validates that OverlayFS mounts correctly, the `/usr` filesystem is read-only, and systemd reaches `multi-user.target` with zero failures.
 

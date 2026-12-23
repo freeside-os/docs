@@ -108,7 +108,7 @@ To eliminate Alpine Linux host library dependencies and achieve a 100% pure Free
 The bootstrap process (`just bootstrap::build-sandbox`) builds packages inside the Alpine container. Because Alpine's host compilers are used, some tools (like `clang`, `sed`, `grep`, `gawk`, and `diffutils`) link against Alpine system libraries (e.g., `libstdc++.so.6` or `libpcre2-8.so.0`). To ensure these tools can run inside the initial sandbox, these helper libraries are exported to the initial `sandbox-root-bootstrap.tgz` (which is compiled into `build/bootstrap/sandbox-root.tgz` and manually promoted to `build/sandbox-root.tgz`).
 
 ### Stage 1: Sandbox Recompilation (99% Pure)
-When `straylight` rebuilds all `base` and `builder` packages (`just pkg::build-group base` and `just pkg::build-group builder`) inside the isolated sandbox and `just sandbox::build` (`build/fstools sandbox build`, or alias `just build-sandbox`) assembles the rootfs:
+When `straylight` rebuilds all `base` and `builder` packages (`./fsdev pkg build --group base` and `./fsdev pkg build --group builder`) inside the isolated sandbox and `./fsdev sandbox build` (`build/fstools sandbox build`) assembles the rootfs:
 1. Custom packages like `sed`, `grep`, `diffutils`, and `gawk` are compiled using Freeside’s own toolchain with NLS disabled.
 2. The newly compiled packages link only against Freeside's native libraries (such as LLVM's C++ library `libc++.so` instead of GNU's `libstdc++.so.6`).
 3. The resulting packages are packaged into `build/sandbox-root.tgz`.
@@ -118,5 +118,5 @@ To complete the cycle, the recompiled, pure sandbox is promoted to the bootstrap
 ```bash
 cp build/sandbox-root.tgz build/sandbox-root-bootstrap.tgz
 ```
-Running the root coordinator `just sys::build-sandbox` (or `just build-sandbox`) a second time extracts the sandbox from this pure image. The compilation now executes entirely using Freeside-built binaries and compilers, discarding any remaining Alpine bootstrap binaries and ensuring a fully self-hosting, 100% pure distribution.
+Running `./fsdev sandbox build` a second time extracts the sandbox from this pure image. The compilation now executes entirely using Freeside-built binaries and compilers, discarding any remaining Alpine bootstrap binaries and ensuring a fully self-hosting, 100% pure distribution.
 
