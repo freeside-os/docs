@@ -56,9 +56,9 @@ Freeside OS bootstrapping is a two-stage process:
     ```
 
 3.  **Stage 1: Pure Sandbox Recompilation & Assembly**
-    Once the `base` and `builder` package groups are compiled inside the isolated Freeside sandbox (`fsdev pkg build --group base` and `fsdev pkg build --group builder`), assemble the pure `build/sandbox-root.tgz` archive using `fsdev`:
+    Once the `base` and `builder` package groups are compiled inside the isolated Freeside sandbox (`fsdev build --pkg-group base` and `fsdev build --pkg-group builder`), assemble the pure `build/sandbox-root.tgz` archive using `fsdev`:
     ```bash
-    fsdev sandbox build
+    fsdev build sandbox
     ```
 
 ### B. Compiling Developer & System Binaries
@@ -79,7 +79,7 @@ Each subproject provides its own `justfile` exposed as a module from the root or
     ```
 *   **Run All Unit Test Suites:**
     ```bash
-    fsdev test --all
+    fsdev test
     ```
 
 ### C. Compiling Packages Locally
@@ -125,7 +125,7 @@ fsdev clean
 
 To purge compiled user-space packages stored under `build/packages/`:
 ```bash
-fsdev live clean
+fsdev clean live
 ```
 
 ---
@@ -136,11 +136,11 @@ To build and boot the live system image in a QEMU virtual machine:
 1.  Ensure you have `qemu-system-x86_64` and `edk2-ovmf` (UEFI firmware) installed on your development machine.
 2.  Build the live ISO:
     ```bash
-    fsdev live build
+    fsdev build live-iso
     ```
 3.  Boot the ISO in QEMU:
     ```bash
-    fsdev live run
+    fsdev run
     ```
 4.  This validates that OverlayFS mounts correctly, the `/usr` filesystem is read-only, and systemd reaches `multi-user.target` with zero failures.
 

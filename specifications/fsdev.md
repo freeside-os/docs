@@ -1,6 +1,6 @@
 # `fsdev`: Workspace Conductor & Unified CI Runner
 
-`fsdev` is the host-only developer orchestrator for the Freeside OS multi-repository workspace. It replaces ad-hoc root `justfile` scripts with a dependency-aware DAG conductor that tracks host tool staleness alongside `fstools` artifact metadata (`packages-info.toml`, `sandbox-info.toml`, `live-info.toml`).
+`fsdev` is the host-only developer orchestrator for the Freeside OS multi-repository workspace. It provides a verb-first CLI and a DAG conductor that tracks host tool staleness alongside `fstools` artifact metadata (`packages-info.toml`, `sandbox-info.toml`, `live-info.toml`).
 
 ---
 
@@ -8,57 +8,74 @@
 
 | Tool | Scope | Responsibility |
 | :--- | :--- | :--- |
-| **`fsdev`** | Host workspace only | Workspace DAG planning, host tool builds (`cargo`, `uvx pex`), manifest checksum syncing, QEMU/disk orchestration, multi-repo git, unified CI, and `schema --json` export. |
+| **`fsdev`** | Host workspace only | Workspace DAG planning, host tool builds (`cargo`, `uvx pex`), manifest checksum syncing, QEMU/disk orchestration, multi-repo git, unified CI, and `fsdev mcp`. |
 | **`straylight`** | Ships in Freeside OS | Package manager, system state sync, registry publishing/signing, and privileged `systemd-nspawn` sandboxed package builds (depends on `fstools`). |
 | **`fstools`** | Ships in `builder` group | Source-to-artifact primitives: manifest parsing, topological dep resolution, staleness math (`build_meta.py`), `sandbox build`, `image build`, `initrd build`, and package authoring helpers (`verify`, `create`, `audit`). |
 | **`just`** | Per-package recipes | Executes self-contained build/package steps inside `packages/*/package.justfile`. |
 
 ---
 
-## 2. Configuration (`freeside.toml` & `freeside.local.toml`)
+## 2. Command Reference (Verb-First CLI)
+
+### Core Dev Loop
+* `fsdev status [group]` — Freshness across host tools, packages, sandbox, and Live ISO (`-v`, `--json`).
+* `fsdev plan [target]` — Preview minimal DAG rebuild plan (same target syntax as `build`).
+* `fsdev build [target]` — Build any target (captured output by default; pass `-v/--verbose` to stream):
+  * `all` (default) — full pipeline up through Live ISO
+  * `tools` — all host tools (`straylight`, `fstools`, `installer`)
+  * `straylight` | `fstools` | `installer` — single host tool
+  * `sandbox` — compiler sandbox (`build/sandbox-root.tgz`)
+  * `live-iso` (alias `live`) — Live ISO (`build/freeside-live.iso`)
+  * `stale` — all stale OS packages
+  * `--pkg <name>` — single OS package inside sandbox
+  * `--pkg-group <group>` — all OS packages in a group (e.g. `base`, `system`)
+  * `--dependents <pkg>` — reverse dependents of a package
+* `fsdev run [--installed] [--disk PATH] [--memory SIZE]` — Ensure Live ISO is fresh and boot QEMU (`--installed` boots the target disk directly).
+* `fsdev shell` — Interactive bash shell inside the compiler sandbox (`systemd-nspawn`).
+* `fsdev clean [tools|sandbox|live|packages|all]` — Clean workspace artifacts (default: `tools`; never deletes block devices).
+
+### Quality & CI (default: all repos)
+* `fsdev lint [repo]` — Lint all repos by default, or pass a repo name / `--path <dir>`.
+* `fsdev test [repo]` — Run tests for all repos by default, or pass a repo name / `--path <dir>`.
+* `fsdev ci [repo]` — Full lint + test across all repos by default, or pass a repo name / `--path <dir>`.
+
+### Focused Toolboxes & Plumbing
+* `fsdev pkg ...` — Package authoring & inspection (`verify`, `resolve`, `info`, `list`, `create`, `check-updates`, `audit`, `checksum`, `logs`).
+* `fsdev disk ...` — Target disk / USB drive tools (`inspect`, `update-uki`).
+* `fsdev git ...` — Multi-repo git (`status`, `diff`, `pull`, `tag`).
+* `fsdev setup` — Bootstrap workspace & clone repos from `freeside.toml`.
+* `fsdev mcp` — Multiplexed async stdio MCP server.
+
+---
+
+## 3. Configuration (`freeside.toml` & `freeside.local.toml`)
 
 Committed workspace defaults live in `freeside.toml` at the repository root. Developers may override any setting locally via a gitignored `freeside.local.toml` (deep-merged on load).
 
-### Repositories (`[repos.<name>]`)
-Each repository declares a `kind` (`rust`, `python-pex`, `python`, `packages`, `docs`, `meta`, `custom`), optional `binaries` (for Rust), and optional `package_sync` (`mode = "binary"` or `"source-tarball"`) so `fsdev` automatically updates `packages/<pkg>/package.manifest` checksums after host builds.
-
-### Live ISO & QEMU (`[live]`, `[live.qemu]`, `[live.qemu.network]`)
-- `live.disk`: Path to a raw virtual disk file (`build/disk.img`, auto-created as sparse `live.disk_size`) **or** a physical block device (e.g., `/dev/disk/by-id/usb-...`).
-  - **Block-device safety:** `fsdev` checks `lsblk` and refuses if any partition on the device is mounted, prompts for confirmation before writing to or passing the device read-write to QEMU (including `fsdev live update-uki`), and never deletes a block device on `fsdev live clean`.
-- `live.qemu`: Configures `memory`, `cpus`, `ovmf`, `accel` (`auto` | `kvm` | `hvf` | `none`), `display`, and `extra_args`.
-- `live.qemu.network`: Configures `mode` (`user` | `bridge` | `none`), `model` (default `virtio-net-pci`), `hostfwd` (for `user`), and `bridge` (for `bridge`).
-- Use `fsdev live run --installed` to boot the target disk directly without attaching the Live ISO.
-- `fsdev live inspect` reads LUKS2 passphrases strictly from the `LUKS_PASSPHRASE` environment variable (never via CLI flags) to avoid exposing secrets in `ps` output.
+* `[repos.<name>]`: Declares `kind` (`rust`, `python-pex`, `python`, `packages`, `docs`, `meta`, `custom`), optional `binaries`, and optional `package_sync` (`mode = "binary"` or `"source-tarball"`).
+* `[live]`, `[live.qemu]`, `[live.qemu.network]`: Configures `iso`, `disk` (raw file or physical block device with `lsblk` mount guards and clean protection), `disk_size`, `memory`, `cpus`, `ovmf`, `accel`, `display`, `extra_args`, and networking (`user` + `hostfwd`, `bridge`, `none`).
 
 ---
 
-## 3. DAG Staleness & Confirmation Policy
+## 4. DAG Staleness & Confirmation Policy
 
-1. **Fast host steps** (rebuilding stale `straylight`, `fstools`, `installer` and syncing their package manifests): **auto-rebuilt** automatically.
-2. **Explicitly requested targets** (`fsdev pkg build <pkg>`, `fsdev sandbox build`, `fsdev live build`): execute directly without re-prompting for the requested target itself.
-3. **Implicit upstream heavy rebuilds** (e.g., stale `sandbox-root.tgz` or stale package groups pulled in by `pkg build` / `live build`, or a stale `freeside-live.iso` pulled in by `live run`): `fsdev` prints the minimal ordered plan with reasons and prompts for confirmation.
-4. **Overrides:**
-   - `--dry-run` (or `fsdev plan <target>`): preview the plan without executing.
-   - `-y` / `--yes`: auto-approve implicit heavy rebuilds.
-   - `--no-rebuild`: skip implicit heavy rebuilds and proceed with existing artifacts.
-   - `--non-interactive` / `FSDEV_NON_INTERACTIVE=1`: fail cleanly (exit code `2`) instead of blocking on a prompt when implicit heavy rebuilds require confirmation.
+1. **Fast host steps** (rebuilding stale `straylight`, `fstools`, `installer`): **auto-rebuilt** automatically.
+2. **Heavy upstream steps** (stale compiler sandbox or transitive package groups): `fsdev` prints the minimal plan and prompts for confirmation.
+3. **Overrides:** `--dry-run` (or `fsdev plan`), `-y/--yes`, `--no-rebuild`, `--non-interactive` / `FSDEV_NON_INTERACTIVE=1` (fails cleanly with exit code `2` instead of prompting).
 
 ---
 
-## 4. Wintermute & MCP Integration (`fsdev mcp` / `fsdev schema --json`)
+## 5. Wintermute & MCP Integration (`fsdev mcp`)
 
-`fsdev mcp` starts a multiplexed async JSON-RPC 2.0 stdio MCP server exposing the command registry from `schema.py` (`tools/list`, `tools/call`, `notifications/cancelled`):
-* Concurrent calls run in separate `asyncio` tasks backed by async subprocesses (fast `fsdev_pkg_verify` calls never block behind slow `fsdev_pkg_build` calls).
+`fsdev mcp` starts a multiplexed async JSON-RPC 2.0 stdio MCP server (`tools/list`, `tools/call`, `notifications/cancelled`):
+* Concurrent calls run in separate `asyncio` tasks backed by async subprocesses.
 * `notifications/cancelled` terminates the matching child subprocess (`SIGTERM`, then `SIGKILL`).
-* Tools expose `annotations.readOnlyHint`, `_meta.affected_repos`, `_meta.lock_scope`, and optional `_workspace` / `_build_root` overrides so Wintermute's pre-call hook can materialize worktrees transparently.
-* **Path containment:** `_workspace` and `_build_root` are validated against allowed root directories (defaulting to the server's workspace root plus any `--allow-root <dir>` flags) so an MCP client cannot redirect execution to arbitrary host directories.
-* Cross-process `fcntl.flock` locks in `build/.locks/<scope>.lock` (`0o600`, `O_NOFOLLOW`, validated scope names) coordinate `pkg`, `sandbox`, `live`, and `host` builds across CLI and MCP clients.
-
-`fsdev schema --json` remains available for lightweight static inspection.
+* Tools expose `annotations.readOnlyHint`, `_meta.affected_repos`, `_meta.lock_scope`, and optional `_workspace` / `_build_root` overrides for isolated worktree execution.
+* Cross-process `fcntl.flock` locks in `build/.locks/<scope>.lock` coordinate `pkg`, `sandbox`, `live`, and `host` builds across CLI and MCP clients.
 
 ---
 
-## 5. Unified CI (`freeside-os/.github/actions/fsdev`)
+## 6. Unified CI (`freeside-os/.github/actions/fsdev`)
 
 Sub-repositories use the composite GitHub Action `freeside-os/.github/actions/fsdev@main`:
 

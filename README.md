@@ -35,7 +35,7 @@ The documentation is organized into **[Guides](guides/index.md)** (step-by-step 
 ### A. Guides
 *   **[Local Development](guides/local_development.md)**: Explains workspace checkouts, compiling the bootstrap sandbox, building `straylight`, `fstools`, and `installer`, building packages locally, running subproject test suites, and booting in QEMU.
 *   **[Packaging Guide](guides/packaging_guide.md)**: A developer's manual on how to write package metadata manifests (`package.manifest` in TOML) and build recipes (`package.justfile` using Just).
-*   **[Building Live Images](guides/live_image_build.md)**: Details building the hybrid SquashFS Live ISO via `fsdev live build` and booting/installing in QEMU (`fsdev live run`, `fsdev live run --installed`, `fsdev live update-uki`).
+*   **[Building Live Images](guides/live_image_build.md)**: Details building the hybrid SquashFS Live ISO via `fsdev build live-iso` and booting/installing in QEMU (`fsdev run`, `fsdev run --installed`, `fsdev disk update-uki`).
 *   **[Customizing the Initrd](guides/customizing_initrd.md)**: Explains how `fstools initrd` constructs hermetic CPIO archives and how to customize early boot packages and UKIs.
 *   **[Wintermute AI Harness](guides/wintermute.md)**: Operational guide for configuring `.env`, running interactive REPL (`just wintermute chat`) and non-interactive `exec` workflows, and inspecting pipelines, pricing, and hybrid memory.
 
