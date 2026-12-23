@@ -43,9 +43,15 @@ Each repository declares a `kind` (`rust`, `python-pex`, `python`, `packages`, `
 
 ---
 
-## 4. Wintermute Integration (`fsdev schema --json`)
+## 4. Wintermute & MCP Integration (`fsdev mcp` / `fsdev schema --json`)
 
-`fsdev schema --json` exports every command's `id`, `tool_name` (`fsdev_*`), `cli_args`, typed parameters, `read_only`, `affected_repos`, `lock_scope`, and `agent_allowed` flags. Wintermute's `FsdevToolSynthesizer` consumes this schema directly without hardcoding module/read-only tables or `just` AST workarounds.
+`fsdev mcp` starts a multiplexed async JSON-RPC 2.0 stdio MCP server exposing the command registry from `schema.py` (`tools/list`, `tools/call`, `notifications/cancelled`):
+* Concurrent calls run in separate `asyncio` tasks backed by async subprocesses (fast `fsdev_pkg_verify` calls never block behind slow `fsdev_pkg_build` calls).
+* `notifications/cancelled` terminates the matching child subprocess (`SIGTERM`, then `SIGKILL`).
+* Tools expose `annotations.readOnlyHint`, `_meta.affected_repos`, `_meta.lock_scope`, and optional `_workspace` / `_build_root` overrides so Wintermute's pre-call hook can materialize worktrees transparently.
+* Cross-process `fcntl.flock` locks in `build/.locks/<scope>.lock` coordinate `pkg`, `sandbox`, `live`, and `host` builds across CLI and MCP clients.
+
+`fsdev schema --json` remains available for lightweight static inspection.
 
 ---
 
