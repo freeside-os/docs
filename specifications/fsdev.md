@@ -24,22 +24,24 @@ Each repository declares a `kind` (`rust`, `python-pex`, `python`, `packages`, `
 
 ### Live ISO & QEMU (`[live]`, `[live.qemu]`, `[live.qemu.network]`)
 - `live.disk`: Path to a raw virtual disk file (`build/disk.img`, auto-created as sparse `live.disk_size`) **or** a physical block device (e.g., `/dev/disk/by-id/usb-...`).
-  - **Block-device safety:** `fsdev` checks `lsblk` and refuses if any partition on the device is mounted, prompts for confirmation before passing the device read-write to QEMU, and never deletes a block device on `fsdev live clean`.
+  - **Block-device safety:** `fsdev` checks `lsblk` and refuses if any partition on the device is mounted, prompts for confirmation before writing to or passing the device read-write to QEMU (including `fsdev live update-uki`), and never deletes a block device on `fsdev live clean`.
 - `live.qemu`: Configures `memory`, `cpus`, `ovmf`, `accel` (`auto` | `kvm` | `hvf` | `none`), `display`, and `extra_args`.
 - `live.qemu.network`: Configures `mode` (`user` | `bridge` | `none`), `model` (default `virtio-net-pci`), `hostfwd` (for `user`), and `bridge` (for `bridge`).
 - Use `fsdev live run --installed` to boot the target disk directly without attaching the Live ISO.
+- `fsdev live inspect` reads LUKS2 passphrases strictly from the `LUKS_PASSPHRASE` environment variable (never via CLI flags) to avoid exposing secrets in `ps` output.
 
 ---
 
 ## 3. DAG Staleness & Confirmation Policy
 
 1. **Fast host steps** (rebuilding stale `straylight`, `fstools`, `installer` and syncing their package manifests): **auto-rebuilt** automatically.
-2. **Heavy OS steps** (rebuilding stale packages, `sandbox-root.tgz`, or `freeside-live.iso`): `fsdev` prints the minimal ordered plan with reasons and prompts for confirmation.
-3. **Overrides:**
+2. **Explicitly requested targets** (`fsdev pkg build <pkg>`, `fsdev sandbox build`, `fsdev live build`): execute directly without re-prompting for the requested target itself.
+3. **Implicit upstream heavy rebuilds** (e.g., stale `sandbox-root.tgz` or stale package groups pulled in by `pkg build` / `live build`, or a stale `freeside-live.iso` pulled in by `live run`): `fsdev` prints the minimal ordered plan with reasons and prompts for confirmation.
+4. **Overrides:**
    - `--dry-run` (or `fsdev plan <target>`): preview the plan without executing.
-   - `-y` / `--yes`: auto-approve heavy rebuilds.
-   - `--no-rebuild`: skip heavy rebuilds and proceed with existing artifacts.
-   - `--non-interactive` / `FSDEV_NON_INTERACTIVE=1`: fail cleanly (exit code `2`) instead of blocking on a prompt when heavy rebuilds require confirmation.
+   - `-y` / `--yes`: auto-approve implicit heavy rebuilds.
+   - `--no-rebuild`: skip implicit heavy rebuilds and proceed with existing artifacts.
+   - `--non-interactive` / `FSDEV_NON_INTERACTIVE=1`: fail cleanly (exit code `2`) instead of blocking on a prompt when implicit heavy rebuilds require confirmation.
 
 ---
 
@@ -49,7 +51,8 @@ Each repository declares a `kind` (`rust`, `python-pex`, `python`, `packages`, `
 * Concurrent calls run in separate `asyncio` tasks backed by async subprocesses (fast `fsdev_pkg_verify` calls never block behind slow `fsdev_pkg_build` calls).
 * `notifications/cancelled` terminates the matching child subprocess (`SIGTERM`, then `SIGKILL`).
 * Tools expose `annotations.readOnlyHint`, `_meta.affected_repos`, `_meta.lock_scope`, and optional `_workspace` / `_build_root` overrides so Wintermute's pre-call hook can materialize worktrees transparently.
-* Cross-process `fcntl.flock` locks in `build/.locks/<scope>.lock` coordinate `pkg`, `sandbox`, `live`, and `host` builds across CLI and MCP clients.
+* **Path containment:** `_workspace` and `_build_root` are validated against allowed root directories (defaulting to the server's workspace root plus any `--allow-root <dir>` flags) so an MCP client cannot redirect execution to arbitrary host directories.
+* Cross-process `fcntl.flock` locks in `build/.locks/<scope>.lock` (`0o600`, `O_NOFOLLOW`, validated scope names) coordinate `pkg`, `sandbox`, `live`, and `host` builds across CLI and MCP clients.
 
 `fsdev schema --json` remains available for lightweight static inspection.
 
