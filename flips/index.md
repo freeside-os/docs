@@ -17,6 +17,7 @@ FLIPs are formal design documents proposing new features, architectural changes,
 
 ## Proposals
 
+- [FLIP-0003: Multi-Repository Model, Content-Addressed Publishing & straylight-registry (Accepted)](FLIP-0003-multi-repo-and-publishing.md)
 - [FLIP-0002: Upstream-Signed UKIs & Secure Boot Generation Rollback (Deferred)](FLIP-0002-secure-boot-generation-rollback.md)
 - [FLIP-0001: Discoverable Partitions Spec](FLIP-0001-discoverable-partitions-spec.md)
 - [FLIP-0000: Template](FLIP-0000-template.md)

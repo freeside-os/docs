@@ -68,6 +68,8 @@ On every accepted connection, `straylightd` captures peer `(pid, uid, gid)` via 
 | **`prune [--keep N] [--recover-only]`** | `straylightd` (`Prune`) | Recovers interrupted syncs and deletes old generations + `/boot` entries/UKIs beyond active/default + `N` (default `3`). |
 | **`pkg build ...`** | Local Dev CLI | Compiles packages inside isolated `systemd-nspawn` sandboxes (`--bind-ro` recipes, scoped `meta`/`logs`/`workspace` or `--tmpfs`, `env_clear()`). |
 | **`pkg install --root <DIR> <target>`** | Local Dev CLI | Offline rootfs staging only (requires `--root` or `STRAYLIGHT_RW_SYSTEM_ROOT`; does not write `packages.toml`). |
+| **`pkg upload --pkg <name>... --pr <N>`** | Local Dev CLI | Signs a `freeside-pr-attestation-v1` batch with the user's SSH Ed25519 key and uploads tarballs to `straylight-registry` (no `straylightd`). |
+| **`straylight-registry <cmd>`** | Repo Operator CLI / Server | `serve` (`LocalDir` + `LocalGit` HTTP registry), `keygen`, `generate`, `sign`, `verify-attestation`. |
 | *`versions <pkg>`* | *Post-Launch Roadmap* | Lists historical `<tree_hash>` values containing each version of `<pkg>` for rollback pinning. |
 | *`diff <pkg>` / `reset <pkg>`* | *Post-Launch Roadmap* | Compares or resets OverlayFS `/etc` overrides against `/usr/share/freeside/etc/`. |
 
@@ -77,9 +79,9 @@ On every accepted connection, `straylightd` captures peer `(pid, uid, gid)` via 
 
 ### 2.1 State Separation (`/etc` vs. `/usr`)
 
-* **Desired State (`/etc/freeside/packages.toml` — OverlayFS upperdir):** User-owned intent (`profile`, optional `tree` pin, optional `repo` override, additive `apps`). `straylight sync` **never mutates** this file.
-* **Default Repositories (`/usr/lib/freeside/repos.toml`):** OS-owned default upstream channel and URL.
-* **Actual Generation State (`/usr/lib/freeside/tree.toml`):** Written by `straylightd` inside the new generation before sealing `ro = true`. Rolling back a Btrfs generation automatically rolls back `tree.toml` to match.
+* **Desired State (`/etc/freeside/packages.toml` — OverlayFS upperdir):** User-owned intent (`profile`, optional `branch`/`tree` pin, optional `repo` override, additive `apps`). `straylight sync` **never mutates** this file.
+* **Repositories (`/etc/freeside/repos.toml` — OverlayFS lowerdir `/usr/share/freeside/etc/freeside/repos.toml`):** `[repos.<name>]` definitions (`branch`, `src_url`, `bin_url`, `binary_only`), seeded with OS defaults and writable in `/etc` for local overrides.
+* **Actual Generation State (`/usr/lib/freeside/state.toml`):** Written by `straylightd` inside the new generation before sealing `ro = true`. Rolling back a Btrfs generation automatically rolls back `state.toml` to match.
 * **File Ownership Ledger (`/usr/lib/freeside/db/<pkg>.files`):** Pacman-style newline-delimited list of every path owned by `<pkg>` (regular files, symlinks, hardlinks), stored inside the generation itself.
 
 ### 2.2 Single-Pass Extraction & Removal Engine
@@ -103,16 +105,16 @@ Replaces multi-scan extraction with a single linear stream per `.tar.gz` (`apply
 ### 3.1 Three-Way Merkle Reconciliation
 
 `straylight sync` reconciles three inputs:
-1. **Desired Intent:** `/etc/freeside/packages.toml` (`profile`, `apps`, `[packages.local]` overrides with `sha256`, optional `tree` pin).
-2. **Installed State:** `/usr/lib/freeside/tree.toml` (`tree` Merkle root, `channel_sequence`, `profile`, `desired_apps`, `local_overrides`, `{pkg: {version, sha256}}`).
-3. **Target Repo Tree:** Ed25519-signed `channel.toml` (domain `"freeside-channel-v1\n"`, monotonic `sequence`, `tree_sha256`) → Ed25519-signed `trees/<target_tree_hash>.toml` (domain `"freeside-tree-v1\n"`, verified Merkle root, `size`-capped `{version, tarball, sha256, size}` leaves). Trusted public keys live in `/usr/lib/freeside/keys/*.pub` and `/etc/freeside/keys/*.pub`.
+1. **Desired Intent:** `/etc/freeside/packages.toml` (`profile`, `apps`, `[packages.local]` overrides with `sha256`, optional `branch`/`tree` pin).
+2. **Installed State:** `/usr/lib/freeside/state.toml` (`branch`, `tree` Merkle root, `profile`, `desired_apps`, `local_overrides`, `{pkg: {version, sha256}}`).
+3. **Target Repo Tree:** Ed25519-signed `branches/<branch>/head.toml` (domain `"freeside-head-v1\n"`, `tree_sha256`) → Ed25519-signed `trees/<target_tree_hash>.toml` (domain `"freeside-tree-v1\n"`, verified Merkle root, `size`-capped `{version, tarball, sha256, size}` leaves pointing to `objects/tgz/<sha256>.tar.gz`). Trusted public keys are scoped per repository in `/usr/lib/freeside/keys/<repo>/*.pub` and `/etc/freeside/keys/<repo>/*.pub`.
 
 ### 3.2 Atomic Btrfs Generation Lifecycle
 
 1. **Lock & Preflight:** Acquires non-blocking `flock` on `0600` `/run/straylight/sync.lock` (inside `0700` `/run/straylight/`), runs interrupted-transaction recovery, and checks free disk space via `statvfs`.
 2. **Download & Verify First:** Downloads and SHA256/size-verifies all required `.tar.gz` tarballs into `/var/cache/straylight/packages/` (`*.straylight_tmp` + `fsync` + `rename`) *before* creating any Btrfs snapshot.
 3. **Stage Snapshot:** Mounts `subvolid=5,nosuid,nodev` at `0700` `/run/straylight/pool` via an RAII `BtrfsPoolGuard`, records `state = "staging"` in `/var/lib/freeside/sync-state.toml`, snapshots the current default generation → `@rootfs.next`, and sets `ro = false`.
-4. **Mutate, Trigger & Seal:** Applies removals, single-pass installs/updates, runs matching `/usr/lib/freeside/triggers/*.toml`, writes `@rootfs.next/usr/lib/freeside/tree.toml`, seals `@rootfs.next` `ro = true`, renames to `@rootfs_<gen>_<short_hash>`, and runs `btrfs filesystem sync`.
+4. **Mutate, Trigger & Seal:** Applies removals, single-pass installs/updates, runs matching `/usr/lib/freeside/triggers/*.toml`, writes `@rootfs.next/usr/lib/freeside/state.toml`, seals `@rootfs.next` `ro = true`, renames to `@rootfs_<gen>_<short_hash>`, and runs `btrfs filesystem sync`.
 5. **Deduplicated UKI & Type #1 Entry Commit ([FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md) Phase 1):** Stages `@rootfs.next/usr/lib/kernel/uki-<kver>.efi` to `/boot/EFI/freeside/uki-<kver>.efi` (only if not already present, with `/boot` free-space preflight), updates `sync-state.toml` to `state = "committing"`, runs `btrfs subvolume set-default`, writes `/boot/loader/entries/freeside-<gen>-<short_hash>.conf` (`options rootflags=subvol=@rootfs_<gen>_<short_hash>`), and deletes `sync-state.toml`.
 
 ### 3.3 Boot-Time Crash Recovery (`straylight-recover.service`)

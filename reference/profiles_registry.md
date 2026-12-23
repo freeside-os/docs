@@ -9,7 +9,7 @@ description: System profile inheritance hierarchy and package group catalogs.
 # Freeside OS: System Profiles & Package Registry
 
 > [!NOTE]
-> **Implementation Status:** System profile inheritance is defined in `system/profiles.toml` (`core` → `server` → `dev`) and resolved into `trees/<tree_hash>.toml` by `straylight repo generate`. A post-launch `desktop` Wayland profile is planned.
+> **Implementation Status:** System profile inheritance is defined in `system/profiles.toml` (`core` → `server` → `dev`) and resolved into `trees/<tree_hash>.toml` by `straylight-registry generate`. A post-launch `desktop` Wayland profile is planned.
 
 System profiles represent curated package collection baselines. Profiles are configured compositionally in `system/profiles.toml`, and then compiled and flattened directly into each upstream tree manifest (`trees/<tree_hash>.toml`) with all transitive runtime dependencies expanded.
 
@@ -28,13 +28,13 @@ flowchart TD
 
 ---
 
-## 2. Release Repository Generation (`straylight repo generate`)
+## 2. Release Repository Generation (`straylight-registry generate`)
 
 During release metadata generation (`straylight/src/repo_publish.rs`):
 1. Parses `system/profiles.toml`.
 2. Resolves inheritance chains (`core` → `server` → `dev`) with cycle detection, expanding package `groups` + explicit `packages` + transitive **runtime** dependencies (never build-only dependencies).
-3. Indexes all compiled `.tar.gz` packages (and optional UKI) and computes a deterministic Merkle root (`<tree_hash>`).
-4. Writes `channel.toml` and `trees/<tree_hash>.toml` with pre-flattened `[profiles.<name>]` package lists.
+3. Indexes compiled `.tar.gz` packages into content-addressed `objects/tgz/<sha256>.tar.gz` (or overlays `--add-tarball` onto `--base-tree`) and computes a deterministic Merkle root (`<tree_hash>`).
+4. Writes `branches/<branch>/head.toml` and `trees/<tree_hash>.toml` with pre-flattened `[profiles.<name>]` package lists.
 
 ---
 

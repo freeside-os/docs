@@ -71,8 +71,9 @@ Stored in the `/etc` OverlayFS upperdir to declare the target profile, optional 
 ```toml
 [system]
 profile = "dev"                          # string: baseline system profile
-# tree = "<tree_hash>"                   # optional string: omit (or "latest") to track channel; set to pin/rollback
-# repo = "http://10.0.2.2:8000"          # optional string: overrides /usr/lib/freeside/repos.toml
+# branch = "main"                        # optional string: overrides repo branch (e.g. "pr-142")
+# tree = "<tree_hash>"                   # optional string: omit (or "latest") to track branch head; set to pin/rollback
+# repo = "http://10.0.2.2:8080"          # optional string: overrides default repo bin_url
 
 [packages]
 apps = [                                 # array of strings: additive remote packages
@@ -88,30 +89,34 @@ sha256 = "<tarball_sha256_hex>"          # required: verified before extraction
 
 ---
 
-## 3b. Default Repository Configuration (`/usr/lib/freeside/repos.toml`)
+## 3b. Repository Configuration (`/etc/freeside/repos.toml`)
 
-OS-owned default upstream channel and repository base URL.
+Repository definitions (`[repos.<name>]`) seeded at `/usr/share/freeside/etc/freeside/repos.toml` and exposed via OverlayFS at `/etc/freeside/repos.toml` for local overrides. Every repository must define `src_url` unless `binary_only = true` is explicitly set. Trusted Ed25519 keys are scoped per repo under `/usr/lib/freeside/keys/<repo>/*.pub` and `/etc/freeside/keys/<repo>/*.pub`.
 
 ```toml
-[default]
-channel = "stable"
-url = "https://repo.freeside.os/stable"
-# keys_dir = "/usr/lib/freeside/keys"    # optional: directory of trusted *.pub Ed25519 keys
-# allow_unsigned = false                 # dev-only escape hatch
-# allow_insecure_http = false            # dev-only escape hatch (loopback http allowed)
+[repos.default]
+branch = "main"
+src_url = "https://github.com/freeside-os/packages.git"
+bin_url = "https://repo.freeside.os"
+# keys_dir = "/usr/lib/freeside/keys/default"  # optional: directory of trusted *.pub Ed25519 keys
+# allow_unsigned = false                       # dev-only escape hatch
+# allow_insecure_http = false                  # dev-only escape hatch (loopback http allowed)
+
+# [repos.community]
+# src_url = "https://example.com/community-packages.git"
 ```
 
 ---
 
-## 4. Host Actual State Ledger (`/usr/lib/freeside/tree.toml`)
+## 4. Host Actual State Ledger (`/usr/lib/freeside/state.toml`)
 
 Generated automatically by `straylightd` inside each `@rootfs_<gen>_<hash>` generation before sealing `ro = true`. Because it lives inside `/usr`, rolling back a Btrfs generation automatically rolls back the active state ledger.
 
 ```toml
+branch = "main"                          # string: tracked repository branch
 tree = "<tree_hash>"                     # string: currently active tree hash
 profile = "dev"                          # string: profile synced in this generation
 synced_at = "1765911600"                 # string: UTC unix timestamp of synchronization
-channel_sequence = 1                     # integer: monotonic anti-rollback channel sequence
 desired_apps = ["kitty"]                 # array of strings: desired apps at sync time
 
 [local_overrides]                        # map: pkg -> sha256 of local overrides at sync time
@@ -123,15 +128,14 @@ sha256 = "<tarball_sha256_hex>"
 
 ---
 
-## 5. Remote Distribution Channel State (`channel.toml`)
+## 5. Remote Branch Head (`branches/<branch>/head.toml`)
 
-Maintained on upstream CDN/HTTP endpoints (with detached Ed25519 signature `channel.toml.sig` over `"freeside-channel-v1\n"` + raw bytes) to indicate the latest stable release targets.
+Maintained on upstream HTTP/storage endpoints (with detached Ed25519 signature `head.toml.sig` over `"freeside-head-v1\n"` + raw bytes) to point each rolling branch at its latest immutable tree.
 
 ```toml
-channel = "stable"                       # string: channel identifier ('stable' | 'beta')
-updated_at = "2026-12-16T19:00:00Z"      # string: upstream update timestamp (UTC ISO-8601)
-latest_tree = "<tree_hash>"              # string: latest stable tree hash
-sequence = 1                             # integer: monotonic anti-rollback sequence number
+branch = "main"                          # string: branch identifier ('main' | 'pr-<N>')
+updated_at = "2026-12-20T19:00:00Z"      # string: upstream update timestamp (UTC ISO-8601)
+latest_tree = "<tree_hash>"              # string: latest tree hash on this branch
 tree_sha256 = "<sha256_hex>"             # string: SHA256 of trees/<tree_hash>.toml
 ```
 
@@ -139,7 +143,7 @@ tree_sha256 = "<sha256_hex>"             # string: SHA256 of trees/<tree_hash>.t
 
 ## 6. Upstream Tree Manifest (`trees/<tree_hash>.toml`)
 
-Maintained on upstream mirrors (with detached Ed25519 signature `trees/<tree_hash>.toml.sig` over `"freeside-tree-v1\n"` + raw bytes). Maps pre-flattened profiles and release-wide packages to their verified `.tar.gz` artifacts (and optional post-launch `casync` `.caidx` indices).
+Maintained on upstream mirrors (with detached Ed25519 signature `trees/<tree_hash>.toml.sig` over `"freeside-tree-v1\n"` + raw bytes). Maps pre-flattened profiles and release-wide packages to content-addressed `objects/tgz/<sha256>.tar.gz` artifacts (and optional post-launch `casync` `.caidx` indices).
 
 ```toml
 tree = "<tree_hash>"                     # string: deterministic Merkle root identifier
@@ -149,10 +153,47 @@ packages = ["musl", "systemd", "openssh", "rust"]
 
 [packages.musl]                          # table: package artifact metadata
 version = "1.2.6"
-tarball = "packages/musl-1.2.6-1.tar.gz"
+tarball = "objects/tgz/<sha256>.tar.gz"
 sha256 = "<tarball_sha256_hex>"
 size = 1048576                           # integer: exact tarball size in bytes
-# caidx = "packages/musl-1.2.6-1.caidx"  # optional: post-launch casync index
+# src_commit = "<git_sha>"               # optional: clean git commit SHA from meta/build.toml
+# recipe_sha256 = "<sha256_hex>"         # optional: deterministic recipe hash from meta/build.toml
+# caidx = "objects/casync/<sha256>.caidx"  # optional: post-launch casync index
+```
+
+---
+
+## 6b. Tarball Build Provenance (`meta/build.toml`) & PR Attestation (`attestation.toml`)
+
+Embedded at `meta/build.toml` inside compiled `.tar.gz` packages by `fstools`:
+
+```toml
+pkg = "zlib"
+version = "1.3.2"
+recipe_sha256 = "<sha256_hex>"
+src_commit = "<git_sha>"                 # present when built from a clean git package directory
+built_at = "2026-12-20T18:55:00Z"
+
+[deps]
+musl = "<tarball_sha256_hex>"
+```
+
+Signed once per `straylight pkg upload` batch (`attestation.toml` + `attestation.toml.sig` via `ssh-keygen -Y sign -n freeside-pr`):
+
+```toml
+schema = "freeside-pr-attestation-v1"
+pr = 142
+commit = "<pr_head_git_sha>"
+base_tree = "<main_tree_hash>"
+
+[packages.zlib]
+version = "1.3.2"
+recipe_sha256 = "<sha256_hex>"
+tarball_sha256 = "<tarball_sha256_hex>"
+size = 1048576
+
+[packages.zlib.deps]
+musl = "<tarball_sha256_hex>"
 ```
 
 ---
@@ -206,7 +247,7 @@ Pacman-style newline-delimited list of all relative paths (regular files, symlin
 
 ```text
 usr/bin/straylight
-usr/lib/freeside/repos.toml
+usr/share/freeside/etc/freeside/repos.toml
 usr/lib/systemd/system/sockets.target.wants/straylightd.socket
 usr/lib/systemd/system/straylightd.service
 usr/lib/systemd/system/straylightd.socket
