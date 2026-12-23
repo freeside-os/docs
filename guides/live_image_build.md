@@ -79,15 +79,15 @@ just bootstrap::build-sandbox
 ### Step 2: Compile Package Groups
 Compile the `base`, `system`, and `linux` package groups to populate the local tarball cache (`build/packages/`):
 ```bash
-./fsdev pkg build --group base
-./fsdev pkg build --group system
-./fsdev pkg build --group linux
+fsdev pkg build --group base
+fsdev pkg build --group system
+fsdev pkg build --group linux
 ```
 
 ### Step 3: Build the Live ISO
 Assemble the final bootable ISO:
 ```bash
-./fsdev live build
+fsdev live build
 ```
 
 This command:
@@ -110,7 +110,7 @@ This command:
 ### Running via QEMU
 Boot the live ISO directly with the provided just target:
 ```bash
-./fsdev live run
+fsdev live run
 ```
 
 This runs QEMU with KVM acceleration (`-M q35`), 2 GB of memory, and OVMF UEFI firmware. It boots from the live image (`build/freeside-live.iso`) emulating a USB thumbdrive, and attaches a target virtual disk (`build/disk.img`) as the primary SATA hard drive where the system will be installed. The serial console is redirected to the terminal:
@@ -132,7 +132,7 @@ qemu-system-x86_64 \
 ### Booting the Installed System
 After completing the installation on the virtual disk image (`build/disk.img`), boot directly into the newly installed operating system (bypassing the live USB installer):
 ```bash
-./fsdev live run --installed
+fsdev live run --installed
 ```
 
 This launches QEMU configured with `bootindex=1` for `build/disk.img`.
@@ -140,7 +140,7 @@ This launches QEMU configured with `bootindex=1` for `build/disk.img`.
 ### Updating UKI on Target Disk
 To update the Unified Kernel Image (kernel, initramfs, cmdline) on the installed virtual disk image (`build/disk.img`) without re-running the full installer:
 ```bash
-./fsdev live update-uki
+fsdev live update-uki
 ```
 
 This extracts the latest `linux-uki` package tarball from `build/packages/` and updates the UKI binary inside `build/disk.img`'s EFI System Partition (`::EFI/Linux/freeside.efi`).

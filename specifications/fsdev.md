@@ -27,7 +27,7 @@ Each repository declares a `kind` (`rust`, `python-pex`, `python`, `packages`, `
   - **Block-device safety:** `fsdev` checks `lsblk` and refuses if any partition on the device is mounted, prompts for confirmation before passing the device read-write to QEMU, and never deletes a block device on `fsdev live clean`.
 - `live.qemu`: Configures `memory`, `cpus`, `ovmf`, `accel` (`auto` | `kvm` | `hvf` | `none`), `display`, and `extra_args`.
 - `live.qemu.network`: Configures `mode` (`user` | `bridge` | `none`), `model` (default `virtio-net-pci`), `hostfwd` (for `user`), and `bridge` (for `bridge`).
-- Use `./fsdev live run --installed` to boot the target disk directly without attaching the Live ISO.
+- Use `fsdev live run --installed` to boot the target disk directly without attaching the Live ISO.
 
 ---
 
@@ -36,7 +36,7 @@ Each repository declares a `kind` (`rust`, `python-pex`, `python`, `packages`, `
 1. **Fast host steps** (rebuilding stale `straylight`, `fstools`, `installer` and syncing their package manifests): **auto-rebuilt** automatically.
 2. **Heavy OS steps** (rebuilding stale packages, `sandbox-root.tgz`, or `freeside-live.iso`): `fsdev` prints the minimal ordered plan with reasons and prompts for confirmation.
 3. **Overrides:**
-   - `--dry-run` (or `./fsdev plan <target>`): preview the plan without executing.
+   - `--dry-run` (or `fsdev plan <target>`): preview the plan without executing.
    - `-y` / `--yes`: auto-approve heavy rebuilds.
    - `--no-rebuild`: skip heavy rebuilds and proceed with existing artifacts.
    - `--non-interactive` / `FSDEV_NON_INTERACTIVE=1`: fail cleanly (exit code `2`) instead of blocking on a prompt when heavy rebuilds require confirmation.
