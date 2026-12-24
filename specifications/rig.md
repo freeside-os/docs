@@ -180,7 +180,7 @@ flowchart LR
 * `rig test [repo]` — Run tests for all repos by default, or pass a repo name / `--path <dir>`.
 * `rig ci [repo]` — Full lint + test across all repos by default, or pass a repo name / `--path <dir>`.
 
-Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace init`, `git pull`) render a Rich live progress footer and summary table on interactive TTYs, and emit plain ANSI-free output (with `::group::` / `::endgroup::` markers on GitHub Actions) in non-TTY/CI/MCP environments. Failed steps write full logs under `build/logs/rig/` and print a failure digest after the summary table.
+Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace init`, `git pull`) render a Rich live progress footer, per-step status checklist, and a 1-line total on interactive TTYs (`-v/--verbose` adds a summary table after scrolled output), and emit plain ANSI-free output (with `::group::` / `::endgroup::` markers on GitHub Actions) in non-TTY/CI/MCP environments. Failed steps write full logs under `build/logs/rig/` and print a failure digest at the bottom.
 
 ### Focused Toolboxes & Plumbing
 * `rig utils pkg ...` — Package authoring & inspection (`verify`, `resolve`, `info`, `list`, `create`, `check-updates`, `audit`, `checksum`, `logs`).
