@@ -139,12 +139,16 @@ System management utilities, core system daemons, service orchestration, Unified
 
 | Package Name | Version | Description |
 | :--- | :--- | :--- |
+| **`bmon`** | `5.0` | Bandwidth monitor and rate estimator |
 | **`btrfs-progs`** | `7.0` | Btrfs filesystem utilities |
 | **`cryptsetup`** | `2.8.6` | Disk encryption setup utility using dm-crypt |
 | **`dbus-broker`** | `37` | Linux D-Bus Message Broker — high-performance drop-in replacement |
+| **`fish`** | `4.9.3` | Friendly interactive shell |
 | **`fstools`** | `1.1.0` | Freeside Developer and Builder Tools |
 | **`glib2`** | `2.88.2` | Low-level core library for GNOME and GTK applications |
+| **`htop`** | `3.5.3` | Interactive process viewer |
 | **`iwd`** | `3.12` | Internet Wireless Daemon — lightweight Wi-Fi management |
+| **`jq`** | `1.8.2` | Lightweight and flexible command-line JSON processor |
 | **`json-c`** | `0.17` | A JSON implementation in C |
 | **`kdb`** | `3.2.0` | Linux kernel debugger frontend |
 | **`kmod`** | `34.2` | Linux kernel module handling utilities |
@@ -158,6 +162,7 @@ System management utilities, core system daemons, service orchestration, Unified
 | **`polkit`** | `127` | PolicyKit authorization framework |
 | **`procps-ng`** | `4.0.6` | Utilities for monitoring running processes (ps, top, free, etc.) |
 | **`shadow`** | `0.2.0` | Memory-safe Rust reimplementation of Linux shadow-utils |
+| **`strace`** | `7.3` | System call tracer for diagnostics and debugging |
 | **`straylight`** | `1.0.0` | Straylight Package Manager CLI |
 | **`systemd`** | `261.1` | System and Service Manager |
 | **`tpm2-tools`** | `5.6` | TPM 2.0 command-line tools |
@@ -165,6 +170,7 @@ System management utilities, core system daemons, service orchestration, Unified
 | **`tzdata`** | `2026b` | Timezone and daylight-saving time data |
 | **`util-linux`** | `2.40.1` | Miscellaneous system utilities for Linux |
 | **`vim`** | `9.1.1000` | Improved vi-style text editor |
+| **`zsh`** | `5.9.2` | Z shell — powerful interactive shell and scripting language |
 
 ### D. The `linux` Group
 
@@ -196,17 +202,11 @@ Tools and early-boot overlays for building bootable live ISO images and related 
 
 ### F. The `server` Group
 
-User-facing server utilities, interactive shells, container runtimes, and network diagnostic tools.
+User-facing server utilities, container runtimes, and network diagnostic tools.
 
 | Package Name | Version | Description |
 | :--- | :--- | :--- |
-| **`bmon`** | `4.0` | Bandwidth monitor and rate estimator |
-| **`fish`** | `4.8.0` | Friendly interactive shell |
-| **`htop`** | `3.5.1` | Interactive process viewer |
-| **`jq`** | `1.8.2` | Lightweight and flexible command-line JSON processor |
 | **`nmap`** | `7.99` | Network exploration tool and security/port scanner |
 | **`podman`** | `5.8.3` | Daemonless container engine for OCI containers |
 | **`podman-docker`** | `5.8.3` | Docker CLI compatibility wrapper for Podman |
 | **`socat`** | `1.8.1.1` | Multipurpose relay for bidirectional data transfer |
-| **`strace`** | `7.1` | System call tracer for diagnostics and debugging |
-| **`zsh`** | `5.9.1` | Z shell — powerful interactive shell and scripting language |
