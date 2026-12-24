@@ -207,7 +207,6 @@ User-facing server utilities, interactive shells, container runtimes, and networ
 | **`jq`** | `1.8.2` | Lightweight and flexible command-line JSON processor |
 | **`nmap`** | `7.99` | Network exploration tool and security/port scanner |
 | **`podman`** | `5.8.3` | Daemonless container engine for OCI containers |
-| **`podman-compose`** | `1.6.0` | Docker Compose compatible tool for Podman |
 | **`podman-docker`** | `5.8.3` | Docker CLI compatibility wrapper for Podman |
 | **`socat`** | `1.8.1.1` | Multipurpose relay for bidirectional data transfer |
 | **`strace`** | `7.1` | System call tracer for diagnostics and debugging |
