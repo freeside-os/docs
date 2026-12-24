@@ -38,13 +38,13 @@
 * `fsdev test [repo]` — Run tests for all repos by default, or pass a repo name / `--path <dir>`.
 * `fsdev ci [repo]` — Full lint + test across all repos by default, or pass a repo name / `--path <dir>`.
 
-Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `setup`, `git pull`) render a Rich live progress footer and summary table on interactive TTYs, and emit plain ANSI-free output (with `::group::` / `::endgroup::` markers on GitHub Actions) in non-TTY/CI/MCP environments. Failed steps write full logs under `build/logs/fsdev/` and print a failure digest after the summary table.
+Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace init`, `git pull`) render a Rich live progress footer and summary table on interactive TTYs, and emit plain ANSI-free output (with `::group::` / `::endgroup::` markers on GitHub Actions) in non-TTY/CI/MCP environments. Failed steps write full logs under `build/logs/fsdev/` and print a failure digest after the summary table.
 
 ### Focused Toolboxes & Plumbing
 * `fsdev utils pkg ...` — Package authoring & inspection (`verify`, `resolve`, `info`, `list`, `create`, `check-updates`, `audit`, `checksum`, `logs`).
 * `fsdev utils disk ...` — Target disk / USB drive tools (`inspect`, `update-uki`).
+* `fsdev utils workspace init` — Bootstrap workspace & clone repos from `freeside.toml`.
 * `fsdev git ...` — Multi-repo git (`status`, `diff`, `pull`, `tag`).
-* `fsdev setup` — Bootstrap workspace & clone repos from `freeside.toml`.
 * `fsdev mcp` — Multiplexed async stdio MCP server.
 
 ---
