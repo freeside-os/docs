@@ -203,7 +203,6 @@ User-facing server utilities, interactive shells, container runtimes, and networ
 | **`bmon`** | `4.0` | Bandwidth monitor and rate estimator |
 | **`fish`** | `4.8.0` | Friendly interactive shell |
 | **`htop`** | `3.5.1` | Interactive process viewer |
-| **`httpie`** | `3.2.4` | User-friendly command-line HTTP client |
 | **`jq`** | `1.8.2` | Lightweight and flexible command-line JSON processor |
 | **`nmap`** | `7.99` | Network exploration tool and security/port scanner |
 | **`podman`** | `5.8.3` | Daemonless container engine for OCI containers |
