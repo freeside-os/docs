@@ -185,6 +185,7 @@ Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace in
 ### Focused Toolboxes & Plumbing
 * `rig utils pkg ...` — Package authoring & inspection (`verify`, `resolve`, `info`, `list`, `create`, `check-updates`, `audit`, `checksum`, `logs`).
 * `rig utils disk ...` — Target disk / USB drive tools (`inspect`, `update-uki`).
+* `rig utils registry ...` — Local signed repository generation & HTTP registry server (`generate`, `serve`, `pubkey`).
 * `rig utils workspace init` — Bootstrap workspace & clone repos from `freeside.toml`.
 * `rig git ...` — Multi-repo git (`status`, `diff`, `pull`, `tag`).
 * `rig mcp` — Multiplexed async stdio MCP server.
