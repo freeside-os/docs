@@ -31,7 +31,7 @@
   * `--dependents <pkg>` — reverse dependents of a package
 * `fsdev run [--installed] [--disk PATH] [--memory SIZE]` — Ensure Live ISO is fresh and boot QEMU (`--installed` boots the target disk directly).
 * `fsdev shell` — Interactive bash shell inside the compiler sandbox (`systemd-nspawn`).
-* `fsdev clean [tools|sandbox|live|packages|all]` — Clean workspace artifacts (default: `tools`; never deletes block devices).
+* `fsdev clean <tools|sandbox|live|packages|all|project> [--dry-run] [--include-disk] [-y/--yes]` — Clean workspace artifacts (target required; previews paths & sizes and prompts for confirmation; preserves `build/disk.img` unless `--include-disk`; never deletes block devices).
 
 ### Quality & CI (default: all repos)
 * `fsdev lint [repo]` — Lint all repos by default, or pass a repo name / `--path <dir>`.

@@ -120,11 +120,12 @@ See the [Wintermute Platform Guide](wintermute.md) for full CLI options, REPL sl
 
 To clean temporary workspaces, Cargo build outputs, and transient build sandboxes:
 ```bash
-fsdev clean
+fsdev clean tools
 ```
 
-To purge compiled user-space packages stored under `build/packages/`:
+To preview what would be deleted before cleaning, or purge compiled packages / Live ISO:
 ```bash
+fsdev clean live --dry-run
 fsdev clean live
 ```
 
