@@ -19,8 +19,7 @@
 
 ### Core Dev Loop
 * `fsdev status [group]` — Freshness across host tools, packages, sandbox, and Live ISO (`-v`, `--json`).
-* `fsdev plan [target]` — Preview minimal DAG rebuild plan (same target syntax as `build`).
-* `fsdev build [target]` — Build any target (captured output by default; pass `-v/--verbose` to stream):
+* `fsdev build [target] [--dry-run]` — Build any target (compiles artifacts only; use `fsdev test` / `fsdev ci` for tests; captured output by default, pass `-v/--verbose` to stream, or `--dry-run` to preview the minimal DAG rebuild plan):
   * `all` (default) — full pipeline up through Live ISO
   * `tools` — all host tools (`straylight`, `fstools`, `installer`)
   * `straylight` | `fstools` | `installer` — single host tool
@@ -38,6 +37,8 @@
 * `fsdev lint [repo]` — Lint all repos by default, or pass a repo name / `--path <dir>`.
 * `fsdev test [repo]` — Run tests for all repos by default, or pass a repo name / `--path <dir>`.
 * `fsdev ci [repo]` — Full lint + test across all repos by default, or pass a repo name / `--path <dir>`.
+
+Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `setup`, `git pull`) render a Rich live progress footer and summary table on interactive TTYs, and emit plain ANSI-free output (with `::group::` / `::endgroup::` markers on GitHub Actions) in non-TTY/CI/MCP environments. Failed steps write full logs under `build/logs/fsdev/` and print a failure digest after the summary table.
 
 ### Focused Toolboxes & Plumbing
 * `fsdev utils pkg ...` — Package authoring & inspection (`verify`, `resolve`, `info`, `list`, `create`, `check-updates`, `audit`, `checksum`, `logs`).
@@ -61,7 +62,7 @@ Committed workspace defaults live in `freeside.toml` at the repository root. Dev
 
 1. **Fast host steps** (rebuilding stale `straylight`, `fstools`, `installer`): **auto-rebuilt** automatically.
 2. **Heavy upstream steps** (stale compiler sandbox or transitive package groups): `fsdev` prints the minimal plan and prompts for confirmation.
-3. **Overrides:** `--dry-run` (or `fsdev plan`), `-y/--yes`, `--no-rebuild`, `--non-interactive` / `FSDEV_NON_INTERACTIVE=1` (fails cleanly with exit code `2` instead of prompting).
+3. **Overrides:** `--dry-run`, `-y/--yes`, `--no-rebuild`, `--non-interactive` / `FSDEV_NON_INTERACTIVE=1` (fails cleanly with exit code `2` instead of prompting).
 
 ---
 
