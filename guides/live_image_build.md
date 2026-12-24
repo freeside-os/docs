@@ -91,7 +91,7 @@ rig build live-iso
 ```
 
 This command:
-1. Ensures `build/straylight`, `build/fstools`, and `build/freeside-install` are built (`straylight::build`, `fstools::build`, `installer::build`).
+1. Ensures `build/straylight`, `build/fstools`, and `build/freeside-install` are built if stale (`rig` host-tool steps) and rebuilds any invalidated package groups.
 2. Compiles any missing `live-image` group dependencies (`live-initramfs`, `mtools`, `xorriso`, `squashfs-tools`) inside the sandbox (`sudo -E build/straylight build --group live-image`).
 3. Runs `build/fstools image build` on the host, which:
    - Resolves the topologically-sorted package list for the `base` and `system` groups.
@@ -108,7 +108,7 @@ This command:
 ## 4. Running the Live Image
 
 ### Running via QEMU
-Boot the live ISO directly with the provided just target:
+Boot the live ISO directly with `rig` (QEMU & networking settings are configured in `freeside.toml` / `freeside.local.toml`):
 ```bash
 rig run
 ```

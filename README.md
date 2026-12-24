@@ -10,7 +10,7 @@ Browse the published documentation site at **[https://freeside-os.github.io/docs
 
 Freeside OS is structured using a multi-repository workspace layout:
 
-*   **Workspace (`freeside`)**: The parent workspace root (`git@github.com:freeside-os/freeside.git`) coordinates development, `just` orchestration modules, and mounts sub-repositories.
+*   **Workspace (`freeside`)**: The parent workspace root (`git@github.com:freeside-os/freeside.git`) hosts `rig` (the workspace conductor) and mounts sub-repositories.
 *   **[bootstrap](https://github.com/freeside-os/bootstrap)**: Stage 0 and Stage 1 bootstrap engine and sandboxing system.
     *   *Remote*: `git@github.com:freeside-os/bootstrap.git`
 *   **[packages](https://github.com/freeside-os/packages)**: Declarative package recipes (`package.manifest` & `package.justfile`) and build scripts.
@@ -37,9 +37,10 @@ The documentation is organized into **[Guides](guides/index.md)** (step-by-step 
 *   **[Packaging Guide](guides/packaging_guide.md)**: A developer's manual on how to write package metadata manifests (`package.manifest` in TOML) and build recipes (`package.justfile` using Just).
 *   **[Building Live Images](guides/live_image_build.md)**: Details building the hybrid SquashFS Live ISO via `rig build live-iso` and booting/installing in QEMU (`rig run`, `rig run --installed`, `rig utils disk update-uki`).
 *   **[Customizing the Initrd](guides/customizing_initrd.md)**: Explains how `fstools initrd` constructs hermetic CPIO archives and how to customize early boot packages and UKIs.
-*   **[Wintermute AI Harness](guides/wintermute.md)**: Operational guide for configuring `.env`, running interactive REPL (`just wintermute chat`) and non-interactive `exec` workflows, and inspecting pipelines, pricing, and hybrid memory.
+*   **[Wintermute AI Harness](guides/wintermute.md)**: Operational guide for configuring `.env`, running interactive REPL (`wintermute chat`) and non-interactive `exec` workflows, and inspecting pipelines, pricing, and hybrid memory.
 
 ### B. Specifications
+*   **[Rig Architecture & Specification](specifications/rig.md)**: Specifies the `rig -> straylight | fstools -> just` tool boundaries, `rig` internal architecture, extension cookbooks, SDLC integration, and `rig mcp`.
 *   **[System Architecture](specifications/system_architecture.md)**: Details the filesystem layout, Btrfs subvolumes, OverlayFS overlays, UKI boot protocol, and the transactional Btrfs update and rollback mechanics.
 *   **[Bootstrapping & Sandbox](specifications/bootstrapping_sandbox.md)**: Outlines Stage 0/1 compilation phases, topological sorting of packages inside Docker Alpine, host rootfs assembly (`fstools sandbox build`), and Straylight container execution.
 *   **[Package Management](specifications/package_management.md)**: Specifies the Straylight CLI/Daemon model, Unix socket peer authorization, differential package installation (`straylight install-pkg`), the ingestion pipeline, and the Wintermute curator test loop.

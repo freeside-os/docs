@@ -16,3 +16,4 @@ Authoritative blueprints for Freeside OS subsystems, sandboxing, package managem
 3. [Package Management](package_management.md) — Package lifecycle, dependency resolution, and binary/source formats.
 4. [Simstim Architecture](simstim_architecture.md) — Simulation and hardware-in-the-loop testing architecture.
 5. [Wintermute Architecture](wintermute_architecture.md) — Multi-agent orchestration, worktrees, and tool execution model.
+6. [Rig Architecture & Specification](rig.md) — Host workspace conductor, tool boundaries, internal architecture, and unified CI.

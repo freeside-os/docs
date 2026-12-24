@@ -14,7 +14,7 @@ This guide describes how to set up your local development workspace, build the b
 
 ## 1. Developer Workspace Setup
 
-Freeside is structured as multiple repositories checked out under a single parent workspace folder (`just setup` or `./setup.sh` automates cloning):
+Freeside is structured as multiple repositories checked out under a single parent workspace folder (`rig utils workspace init` automates cloning, and `mise` auto-syncs tool virtual environments on entry):
 
 ```text
 freeside/ (Workspace Root)
@@ -61,11 +61,15 @@ Freeside OS bootstrapping is a two-stage process:
     rig build sandbox
     ```
 
-### B. Compiling Developer & System Binaries
+### B. Compiling Host Tools & Running CI
 
-Each subproject provides its own `justfile` exposed as a module from the root orchestrator:
+`rig` orchestrates host-tool compilation, staleness tracking, and cross-repo verification (see [Rig Architecture & Specification](../specifications/rig.md)):
 
-*   **Straylight CLI (`build/straylight`):**
+*   **Check Workspace Freshness:**
+    ```bash
+    rig status
+    ```
+*   **Straylight CLI (`build/straylight` & synced source tarball):**
     ```bash
     rig build straylight
     ```
@@ -73,13 +77,23 @@ Each subproject provides its own `justfile` exposed as a module from the root or
     ```bash
     rig build fstools
     ```
-*   **Installer ZipApp (`build/freeside-install`):**
+*   **Installer ZipApp (`build/freeside-install` & synced to `packages/freeside-installer/`):**
     ```bash
     rig build installer
     ```
-*   **Run All Unit Test Suites:**
+*   **Preview Any Rebuild Plan Without Executing:**
     ```bash
+    rig build live-iso --dry-run
+    ```
+*   **Run Lint, Tests, or Full CI Across All Repos:**
+    ```bash
+    rig lint
     rig test
+    rig ci
+    ```
+*   **Open an Interactive Sandbox Shell:**
+    ```bash
+    rig shell
     ```
 
 ### C. Compiling Packages Locally
@@ -108,8 +122,8 @@ You can use the local `straylight` binary to build packages. The CLI requires th
 To use Wintermute from the workspace root, copy [.env-example](https://github.com/freeside-os/freeside/blob/main/.env-example) to `.env` at the root directory, add your `GEMINI_API_KEY` (or configure Vertex AI / local models in [wintermute.toml](https://github.com/freeside-os/wintermute/blob/main/wintermute.toml)), and run:
 ```bash
 cp .env-example .env
-just wintermute chat
-just wintermute exec "Patch CVE in zlib" --domain packages --target zlib
+wintermute chat
+wintermute exec "Patch CVE in zlib" --domain packages --target zlib
 ```
 See the [Wintermute Platform Guide](wintermute.md) for full CLI options, REPL slash commands, and pipeline details.
 
