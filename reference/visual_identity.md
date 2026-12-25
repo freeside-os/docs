@@ -17,8 +17,9 @@ The Freeside OS mark is a geometric **O'Neill spindle** rendered as four tapered
 * **Neuromancer heritage:** Freeside is a rotating cigar-shaped orbital habitat (O'Neill spindle), with Villa Straylight at its narrow tip.
 * **System architecture:** Parallel, discrete slices representing Freeside's immutable read-only `/usr`, `/etc` OverlayFS, and atomic Btrfs generations.
 
-<p style="display:flex; align-items:center; gap:20px; padding:20px; background:#0c101b; border:1px solid #1f293d; border-radius:8px; width:fit-content;">
+<p style="display:flex; flex-wrap:wrap; align-items:center; gap:20px; padding:20px; background:#0c101b; border:1px solid #1f293d; border-radius:8px; width:fit-content;">
   <img src="{{ '/assets/logo.svg' | relative_url }}" alt="Freeside OS Sliced Monolith Spindle logo" width="64" height="64" />
+  <img src="{{ '/assets/org-avatar.png' | relative_url }}" alt="Freeside OS GitHub organization avatar" width="64" height="64" style="border-radius:12px; border:1px solid #1f293d;" />
   <img src="{{ '/assets/favicon.svg' | relative_url }}" alt="Freeside OS favicon badge" width="48" height="48" />
   <img src="{{ '/assets/favicon-32x32.png' | relative_url }}" alt="Freeside OS 32px favicon" width="32" height="32" />
 </p>
@@ -28,6 +29,7 @@ The Freeside OS mark is a geometric **O'Neill spindle** rendered as four tapered
 | Asset | Dimensions | Usage |
 | --- | --- | --- |
 | `assets/logo.svg` | `64×64` viewBox | Primary vector mark for headers, footers, READMEs, and lockups. |
+| `assets/org-avatar.png` (`org-avatar.svg`) | `512×512` px | GitHub organization profile image & social avatars (full-bleed `#090c14` with ambient radial glow and ~22% safe margin for square or circle crops). |
 | `assets/favicon.svg` | `64×64` viewBox | Browser tab SVG favicon (includes `#090c14` rounded badge + `#1f293d` border for legibility on both light and dark browser chrome). |
 | `assets/favicon-32x32.png` | `32×32` px | PNG favicon fallback. |
 | `assets/apple-touch-icon.png` | `180×180` px | iOS / mobile home-screen bookmark icon. |

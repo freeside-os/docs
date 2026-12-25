@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="avatarGlowCyan" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(130 390) scale(300)">
+      <stop offset="0%" stop-color="#47e5ff" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#090c14" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="avatarGlowMag" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(390 120) scale(300)">
+      <stop offset="0%" stop-color="#f042d4" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#090c14" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="avatarSpindle" x1="12" y1="52" x2="52" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#47e5ff"/>
+      <stop offset="50%" stop-color="#9b72ff"/>
+      <stop offset="100%" stop-color="#f042d4"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed deep space navy canvas (safe for square, rounded-square, and circle crops) -->
+  <rect width="512" height="512" fill="#090c14"/>
+  <rect width="512" height="512" fill="url(#avatarGlowCyan)"/>
+  <rect width="512" height="512" fill="url(#avatarGlowMag)"/>
+
+  <!-- Centered S2 Sliced Monolith Spindle with ~22% safe margin -->
+  <g transform="translate(64 64) scale(6)">
+    <line x1="14" y1="42" x2="22" y2="50" stroke="#47e5ff" stroke-width="6" stroke-linecap="round"/>
+    <line x1="19" y1="30" x2="34" y2="45" stroke="url(#avatarSpindle)" stroke-width="6.5" stroke-linecap="round"/>
+    <line x1="29" y1="20" x2="44" y2="35" stroke="url(#avatarSpindle)" stroke-width="6.5" stroke-linecap="round"/>
+    <line x1="42" y1="14" x2="50" y2="22" stroke="#f042d4" stroke-width="6" stroke-linecap="round"/>
+  </g>
+</svg>
