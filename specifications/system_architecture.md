@@ -86,7 +86,7 @@ To maintain absolute resilience and simple system recovery, the disk layer separ
     *   **Lower Layer (lowerdir):** `/usr/share/freeside/etc/` (stock defaults).
     *   **Upper Layer (upperdir):** `/var/lib/freeside/mutable-etc/` (user-modified files).
     *   **Work Directory (workdir):** `/var/lib/freeside/etc-work/` (required for atomic transactions).
-    *   **Mount Options:** `redirect_dir=on,index=on,xino=on`
+    *   **Mount Options:** `redirect_dir=on,index=off,xino=on` (`index=off` is required so `lowerdir` can rotate across Btrfs rootfs generation snapshots without triggering OverlayFS `ESTALE` origin verification errors)
     *   **Result:** Deleting the upper layer instantly restores the system to factory defaults.
 
 ---
