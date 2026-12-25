@@ -12,32 +12,32 @@ layout: default
     <span class="flip-id">FLIP-{{ flip_num }}</span>
     <span class="flip-status flip-status-{{ status_slug }}">{{ status_slug | upcase }}</span>
   </div>
-  <dl class="flip-meta-grid">
+  <div class="flip-meta-grid">
     {% if page.component %}
-    <div>
-      <dt>Component</dt>
-      <dd><code>{{ page.component }}</code></dd>
+    <div class="flip-meta-item">
+      <span class="flip-meta-label">Component</span>
+      <span class="flip-meta-value"><code>{{ page.component }}</code></span>
     </div>
     {% endif %}
     {% if page.type %}
-    <div>
-      <dt>Type</dt>
-      <dd>{{ page.type }}</dd>
+    <div class="flip-meta-item">
+      <span class="flip-meta-label">Type</span>
+      <span class="flip-meta-value">{{ page.type }}</span>
     </div>
     {% endif %}
     {% if page.created %}
-    <div>
-      <dt>Created</dt>
-      <dd>{{ page.created }}</dd>
+    <div class="flip-meta-item">
+      <span class="flip-meta-label">Created</span>
+      <span class="flip-meta-value">{{ page.created }}</span>
     </div>
     {% endif %}
     {% if page.authors %}
-    <div>
-      <dt>Authors</dt>
-      <dd>{{ page.authors | join: ", " }}</dd>
+    <div class="flip-meta-item">
+      <span class="flip-meta-label">Authors</span>
+      <span class="flip-meta-value">{{ page.authors | join: ", " }}</span>
     </div>
     {% endif %}
-  </dl>
+  </div>
 </div>
 
 {{ content }}
