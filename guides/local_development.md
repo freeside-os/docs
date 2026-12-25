@@ -12,19 +12,29 @@ This guide describes how to set up your local development workspace, build the b
 
 ---
 
-## 1. Developer Workspace Setup
+## 1. Multi-Repository Workspace Architecture
 
-Freeside is structured as multiple repositories checked out under a single parent workspace folder (`rig utils workspace init` automates cloning, and `mise` auto-syncs tool virtual environments on entry):
+To decouple release cycles, isolate toolchains, and organize dependencies, Freeside's codebase is divided into separate sub-repositories under the `freeside-os` GitHub organization, coordinated from a single local workspace (`rig utils workspace init` automates cloning, and `mise` auto-syncs tool virtual environments on entry):
 
 ```text
 freeside/ (Workspace Root)
-├── bootstrap/                   # git@github.com:freeside-os/bootstrap.git (optional: --include-bootstrap)
+├── .github/                     # git@github.com:freeside-os/.github.git
+│                                # Organization profile README and reusable CI workflows
 ├── docs/                        # git@github.com:freeside-os/docs.git
+│                                # System specifications, packaging guides, reference schemas, and FLIPs
 ├── fstools/                     # git@github.com:freeside-os/fstools.git
+│                                # Python builder/developer CLI (pkg, initrd, image, sandbox) packaged via PEX
 ├── installer/                   # git@github.com:freeside-os/installer.git
+│                                # Interactive Textual TUI system installer (freeside-install)
 ├── packages/                    # git@github.com:freeside-os/packages.git
+│                                # User-space and system declarative package manifests and recipes
+├── rig/                         # Workspace DAG build/dev conductor, freshness tracker, and QEMU runner
 ├── straylight/                  # git@github.com:freeside-os/straylight.git
-└── wintermute/                  # git@github.com:freeside-os/wintermute.git
+│                                # Rust CLI client, compilation daemon (straylightd), and state sync orchestrator
+├── wintermute/                  # git@github.com:freeside-os/wintermute.git
+│                                # Autonomous agentic development and packaging harness
+└── bootstrap/                   # git@github.com:freeside-os/bootstrap.git (optional: --include-bootstrap)
+                                 # Stage 0/1 compilation engine, Docker build envs, sandbox packaging
 ```
 
 ### Host Requirements

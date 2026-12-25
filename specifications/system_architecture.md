@@ -10,210 +10,217 @@ description: High-level system design, filesystem layout, and boot flow for Free
 
 ## 1. Executive Summary & Philosophy
 
-**Freeside** is a next-generation, independent Linux distribution engineered for resilience, absolute predictability, and zero-maintenance overhead. Named after the high-orbit luxury habitat in *Neuromancer*, Freeside operates on a strict ideological separation between global system states and local workspace customizations.
+**Freeside** is an independent, LFS-based Linux distribution engineered for resilience, atomic updates, and reproducible builds. Named after the high-orbit habitat in *Neuromancer*, Freeside separates the immutable operating system tree from persistent host state and local configuration overrides.
 
 ### Core Tenets
 
-*   **Declarative & Stateless Core:** The base operating system operates as an immutable, read-only system image. Any machine state is fully reconstructed from a single declarative target configuration.
-*   **Modern Systemd Stack:** We explicitly bypass legacy boot processes, custom service scripts, and dynamic init tools. Freeside treats systemd not just as an init system, but as a complete OS management framework.
-*   **Content-Addressable Deployment:** Filesystem payloads are transported and indexed via byte-level, content-addressable chunking rather than traditional file-by-file archives.
-*   **Zero Compilation Leakage:** System binaries are never built on the active production system. Compilation is strictly handled within isolated, transient sandbox containers that match the host's runtime library definitions precisely.
+*   **Immutable & Atomic Core:** The running root filesystem (`@rootfs_*`) is a read-only Btrfs subvolume. Updates never mutate the live root in-place; `straylightd` constructs the next generation in a sibling subvolume and switches the boot target atomically with instant rollback.
+*   **Declarative Package State:** Installed software is declared in `/etc/freeside/packages.toml` and reconciled via a 3-way Merkle tree diff against upstream channel snapshots (`trees/<tree_hash>.toml`). Meanwhile, `/etc` overlays local host deltas over vendor defaults, and `@var` persists mutable host state.
+*   **Modern Systemd Stack:** Freeside treats `systemd` as its unified OS framework—handling init, boot (`systemd-boot` + UKI), Discoverable Partitions (DPS), network/time services, and post-install identity (`systemd-firstboot`).
+*   **Hermetic Sandboxed Builds:** Distribution binaries are never compiled on the active host. All package builds execute inside isolated, transient `systemd-nspawn` containers built against Freeside's `musl-libc` toolchain.
 
 ---
 
 ## 2. Core Technology Stack
 
-Freeside is built from scratch utilizing modern, memory-safe, and highly optimized components:
+Freeside is built from scratch using modern, minimal components:
 
 | Component | Technology | Rationale |
 | :--- | :--- | :--- |
-| **C Standard Library** | `musl-libc` | Clean, lightweight, strict compliance, avoids bloat |
-| **System Utilities** | `uutils` | Modern, Rust-based, memory-safe replacements |
-| **Service & Init** | `systemd` | Unified network, time, login, and process execution |
-| **Bootloader** | `systemd-boot` + UKI | Pre-compiled, signed images loaded by UEFI |
-| **Filesystem** | Btrfs | Subvolumes, CoW snapshots, integrity checks |
-| **Synchronization** | `casync` | Chunk-based transport minimizing overhead |
-| **Package CLI** | `straylight` | Privileged/unprivileged hybrid engine in Rust |
+| **C Standard Library** | `musl-libc` | Clean, lightweight, strict POSIX compliance, avoids glibc bloat |
+| **System Utilities** | `uutils` | Modern, Rust-based, memory-safe coreutils replacements |
+| **Service & Init** | `systemd` | Unified init, networking, time, login, and first-boot provisioning |
+| **Bootloader** | `systemd-boot` + UKI | Pre-assembled UKIs with per-generation Type #1 entries (upstream UEFI Secure Boot signing planned in [FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md)) |
+| **Filesystem** | Btrfs | Subvolumes, CoW snapshots, compression (`zstd:3`), atomic generation swaps |
+| **Synchronization** | Merkle Tree + SHA256 Tarballs | `straylight`/`straylightd` 3-way Merkle diff fetches only changed package tarballs |
+| **Package CLI** | `straylight` | Privileged/unprivileged hybrid engine (`straylight` CLI + `straylightd` Varlink daemon) in Rust |
 
 ---
 
 ## 3. Filesystem & Disk Layout
 
-Freeside enforces a strict **UsrMerge** directory layout. The dynamic linker, system libraries, configuration templates, and basic system utilities are located exclusively under the `/usr` prefix.
+Freeside enforces a strict **UsrMerge** directory layout. The dynamic linker, system libraries, vendor configuration defaults, and system utilities are located under `/usr`.
 
 ### Core Directory Hierarchy
 
 ```text
-/
+/                                  <-- Read-only Btrfs subvolume (@rootfs_<gen>_<hash>)
 ├── bin -> usr/bin
 ├── sbin -> usr/bin
 ├── lib -> usr/lib
 ├── lib64 -> usr/lib
-├── boot/
-│   └── EFI/
-│       ├── BOOT/
-│       └── Linux/                 <-- Location of active UKIs
-├── etc/                           <-- OverlayFS mutable layer
-├── var/                           <-- Mutable persistent storage
-└── usr/                           <-- Mounted read-only (Btrfs Subvol)
+├── boot/                          <-- FAT32 EFI System Partition (ESP)
+│   ├── EFI/
+│   │   ├── BOOT/BOOTX64.EFI       <-- systemd-boot UEFI fallback binary
+│   │   ├── systemd/               <-- systemd-bootx64.efi
+│   │   └── freeside/              <-- Deduplicated UKIs (uki-<kver>.efi)
+│   └── loader/
+│       ├── loader.conf
+│       └── entries/               <-- Per-generation Type #1 .conf entries
+├── etc/                           <-- OverlayFS (lower: /usr/share/freeside/etc, upper: /var/lib/freeside/mutable-etc)
+├── var/                           <-- Read-write Btrfs subvolume (@var)
+├── home/                          <-- Optional read-write Btrfs subvolume (@home)
+└── usr/                           <-- Part of read-only @rootfs_* subvolume
     ├── bin/
     ├── lib/
-    ├── share/
-    └── lib/freeside/              <-- System profiles
+    │   ├── kernel/                <-- Staging uki-<kver>.efi and base cmdline
+    │   └── freeside/              <-- Installed state ledger (state.toml) & db/*.files
+    └── share/freeside/etc/        <-- Immutable vendor /etc defaults
 ```
 
 ### Storage Layer Architecture
 
-To maintain absolute resilience and simple system recovery, the disk layer separates mutable and immutable data using a combination of **Btrfs Subvolumes** and **OverlayFS**:
+To separate immutable OS files from persistent host state and local configuration overrides, the disk layer combines **Btrfs Subvolumes** (inside a LUKS2-encrypted pool labeled `freeside_system`) and **OverlayFS**:
 
 ```text
-                  ┌───────────────────────────────┐
-                  │          / (Root)             │
-                  └──────────────┬────────────────┘
-                                 │
-                 ┌───────────────┴───────────────┐
-                 │                               │
-  ┌──────────────▼──────────────┐ ┌──────────────▼──────────────┐
-  │         /etc (Overlay)      │ │     /usr (Btrfs Subvol)     │
-  ├─────────────────────────────┤ ├─────────────────────────────┤
-  │ Upper (Mutable): /var/etc   │ │ Read-Only File Store        │
-  │ Lower (Immutable): usr/etc  │ │ Managed by casync           │
-  └─────────────────────────────┘ └─────────────────────────────┘
+                  ┌──────────────────────────────────────┐
+                  │         LUKS2 Btrfs Pool             │
+                  │       (label: freeside_system)       │
+                  └──────┬───────────────┬───────────────┘
+                         │               │
+         ┌───────────────▼──┐         ┌──▼───────────────┐
+         │ @rootfs_* (RO)   │         │ @var (RW)        │
+         │ Mounted at /     │         │ Mounted at /var  │
+         └───────┬──────────┘         └──┬───────────────┘
+                 │                       │
+                 │ lowerdir              │ upperdir & workdir
+                 │ (/usr/share/          │ (/var/lib/freeside/
+                 │  freeside/etc)        │  mutable-etc & etc-work)
+                 └───────────┬───────────┘
+                             ▼
+                    ┌─────────────────┐
+                    │  /etc (Overlay) │
+                    └─────────────────┘
 ```
 
-*   **The /usr Subvolume:** This volume is mounted as completely read-only (`ro`) during normal operations. It contains the entire immutable operating system core.
-*   **The /etc Overlay:** To allow runtime modifications while preserving the ability to reset to defaults, `/etc` is mounted via OverlayFS:
-    *   **Lower Layer (lowerdir):** `/usr/share/freeside/etc/` (stock defaults).
-    *   **Upper Layer (upperdir):** `/var/lib/freeside/mutable-etc/` (user-modified files).
-    *   **Work Directory (workdir):** `/var/lib/freeside/etc-work/` (required for atomic transactions).
-    *   **Mount Options:** `redirect_dir=on,index=off,xino=on` (`index=off` is required so `lowerdir` can rotate across Btrfs rootfs generation snapshots without triggering OverlayFS `ESTALE` origin verification errors)
-    *   **Result:** Deleting the upper layer instantly restores the system to factory defaults.
+*   **The `@rootfs_*` Subvolumes (`/`):** Each installed generation (`@rootfs_gen0`, `@rootfs_<N>_<short_sha>`) is a complete rootfs subvolume sealed read-only (`ro = true`).
+*   **Early Initrd Mounting:** Before `switch-root`, `freeside-initrd-etc-overlay.service` in the initramfs mounts `@var` at `/sysroot/var`, ensures the backing directories exist via `systemd-tmpfiles`, and mounts `/sysroot/etc` as an OverlayFS.
+*   **The `/etc` Overlay:** Combines immutable vendor defaults with mutable local overrides:
+    *   **Lower Layer (`lowerdir`):** `/usr/share/freeside/etc/` (vendor defaults from the active `@rootfs_*` generation).
+    *   **Upper Layer (`upperdir`):** `/var/lib/freeside/mutable-etc/` (host-modified configuration files).
+    *   **Work Directory (`workdir`):** `/var/lib/freeside/etc-work/` (required for atomic OverlayFS operations).
+    *   **Mount Options:** `redirect_dir=on,index=off,xino=on` (`index=off` allows `lowerdir` to rotate across Btrfs rootfs generation snapshots without triggering OverlayFS `ESTALE` origin verification errors).
+
+### Persistent `@var` Subvolume
+
+Because `/var` is backed by its own `@var` subvolume rather than living inside `@rootfs_*`, its lifecycle is distinct from OS generations:
+
+*   **Where It Lives:** A dedicated read-write Btrfs subvolume (`@var`) inside the LUKS2 `freeside_system` pool, mounted with `compress=zstd:3` at `/var`.
+*   **What Data Lives There:**
+    *   `/var/lib/freeside/mutable-etc/` and `/var/lib/freeside/etc-work/` (the `/etc` OverlayFS upperdir and workdir, including `/etc/freeside/packages.toml`, `/etc/passwd`, `/etc/shadow`, and `systemd-firstboot` outputs such as `/etc/machine-id` and `/etc/hostname`).
+    *   `/var/lib/freeside/sync-state.toml` (Straylight WAL crash-recovery journal), `/var/lib/freeside/repo-state.toml`, and `/var/lib/freeside/installation-plan.toml`.
+    *   `/var/cache/straylight/packages/` (downloaded SHA256-verified package tarballs).
+    *   `/var/lib/iwd/` (Wi-Fi credentials), `/var/log/`, and runtime application/service state.
+*   **Effect on Generations & Rollbacks:** `@var` is **shared across all generations**—it is *not* snapshotted or rolled back when switching `@rootfs_*` entries. Local `/etc` overrides and service data persist cleanly across OS upgrades and rollbacks. As a trade-off, if an upgraded service migrates its on-disk data schema in `/var`, rolling back `@rootfs_*` will not automatically downgrade that `/var` data.
+*   **Effect of Wiping `@var`:** Booting with an empty `@var` performs a **factory reset** of host state: `freeside-initrd-etc-overlay.service` recreates `/var/lib/freeside/{mutable-etc,etc-work}`, `/etc` reverts to stock `/usr/share/freeside/etc/`, and `systemd-firstboot` re-triggers on boot. Note that local user accounts in `/etc/passwd`/`/etc/shadow` and `/etc/freeside/packages.toml` live in `mutable-etc` and are lost on a wipe, while `/home` (on `@home`, if enabled) remains untouched.
 
 ---
 
-## 4. Multi-Repository Workspace Architecture
+## 4. Unified Kernel Image (UKI) & UEFI Boot Protocol
 
-To improve build modularity, decouple release cycles, and organize dependencies, Freeside's codebase is divided into separate sub-repositories under the `freeside-os` organization, with a local workspace coordinating development:
-
-```text
-freeside/ (Local Workspace)
-├── bootstrap/                   # git@github.com:freeside-os/bootstrap.git
-│                                # Stage 0/1 compilation engine, Docker build envs, sandbox packaging
-├── docs/                        # git@github.com:freeside-os/docs.git
-│                                # System specifications, packaging guides, reference schemas, and FLIPs
-├── fstools/                     # git@github.com:freeside-os/fstools.git
-│                                # Python builder/developer CLI (pkg, initrd, image, sandbox) packaged via PEX
-├── installer/                   # git@github.com:freeside-os/installer.git
-│                                # Interactive Textual TUI system installer (freeside-install)
-├── packages/                    # git@github.com:freeside-os/packages.git
-│                                # User-space and system declarative package manifests and recipes
-├── straylight/                  # git@github.com:freeside-os/straylight.git
-│                                # Rust CLI client, compilation daemon (straylightd), and state sync orchestrator
-└── wintermute/                  # git@github.com:freeside-os/wintermute.git
-                                 # Autonomous agentic development and packaging harness
-```
-
----
-
-## 5. Unified Kernel Image (UKI) & UEFI Boot Protocol
-
-Freeside has eliminated local initramfs generation, kernel hooks, and complex boot generation tools. The system utilizes a pre-compiled, cryptographically signed **Unified Kernel Image (UKI)** model loaded natively by the UEFI firmware.
+Freeside eliminates local initramfs generation and kernel install hooks. The `linux-uki` package ships a pre-assembled **Unified Kernel Image (UKI)** staged on the ESP and booted by `systemd-boot` using per-generation Type #1 Boot Loader Specification entries.
 
 ```mermaid
 graph TD
-    subgraph UKI ["Unified Kernel Image (.efi)"]
-        stub["systemd-stub.efi"]
-        kernel["vmlinuz (Hardened)"]
-        initrd["Generic Initramfs"]
-        cmdline["Hardcoded CMDLINE"]
+    subgraph UKI ["Unified Kernel Image (uki-kver.efi)"]
+        stub["linuxx64.efi.stub"]
+        linux[".linux (Mainline vmlinuz)"]
+        initrd[".initrd (Generic Initramfs)"]
+        osrel[".osrel (/etc/os-release)"]
+        cmdline[".cmdline (Fallback cmdline)"]
     end
-    esp["EFI System Partition"]
-    target["/boot/EFI/Linux/freeside-linux-atomic.efi"]
+    esp["ESP: /boot/EFI/freeside/uki-kver.efi"]
+    entry["/boot/loader/entries/freeside-gen-hash.conf<br/>(efi + options rootflags=subvol=...)"]
 
     UKI --> esp
-    esp --> target
+    esp --> entry
 ```
 
 ### Anatomy of a Freeside UKI
 
-The UKI is a single, self-contained UEFI PE executable containing the following sections stitched together using `ukify`:
-*   **`.stub`:** The `systemd-stub` UEFI bootloader helper.
-*   **`.kernel`:** Hardened Linux kernel image.
-*   **`.initrd`:** Generic initramfs with `systemd` and `udevd`.
-*   **`.cmdline`:** Hardcoded boot parameters.
+The UKI is a single UEFI PE executable assembled at build time with `ukify` from:
+*   **Base Stub:** `systemd-boot`'s `linuxx64.efi.stub`.
+*   **`.linux`:** Mainline Linux kernel (`vmlinuz`, built with Clang/LLD and `freeside_defconfig`).
+*   **`.initrd`:** Generic initramfs containing `systemd`, `udevd`, and `freeside-initrd-etc-overlay.service`.
+*   **`.osrel`:** Distribution `/etc/os-release` metadata.
+*   **`.cmdline`:** Fallback kernel parameters from `/usr/lib/kernel/cmdline`.
 
-### Security & Signing
-For deployments utilizing UEFI Secure Boot:
-1.  The UKI is compiled on secure build infrastructures.
-2.  It is cryptographically signed using private distribution keys via `sbctl` or standard Hardware Security Modules (HSMs).
-3.  The matching public certificate is enrolled in the local machine's firmware database (`db`). Secure boot verifies the image integrity before executing the kernel.
+### Kernel Command Line & Active Phase 1 Boot ([FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md))
 
-### The ESP Deployment Vector ([FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md))
-During a system update, `straylightd` updates the boot target without re-signing UKI PE binaries on the target machine:
-1.  It extracts the pre-signed `uki-<kver>.efi` artifact from the `linux-uki` package and stages it atomically (`temp` + `fsync` + `rename`) into `/boot/EFI/freeside/uki-<kver>.efi`.
-2.  It writes a per-generation Type #1 Boot Loader Specification drop-in at `/boot/loader/entries/freeside-<gen>-<short_sha>.conf` pointing `efi /EFI/freeside/uki-<kver>.efi` with `options rootflags=subvol=@rootfs_<gen>_<short_sha>` (selecting the immutable Btrfs generation under Phase 1; Phase 2 embeds per-tree cmdline addons).
-3.  It atomically updates `default freeside-<gen>-<short_sha>.conf` in `/boot/loader/loader.conf`, keeping prior generation entries intact in the `systemd-boot` menu for rollback.
+The active kernel command line is **not** hardcoded into the UKI for boot selection. While UEFI Secure Boot is disabled (FLIP-0002 Phase 1), `systemd-stub` **replaces** the UKI's embedded `.cmdline` whenever a Type #1 loader entry specifies `options`:
+
+1.  `straylightd` (during `straylight sync`) or `freeside-install` inspects `/usr/lib/kernel/uki-<kver>.efi` inside the target rootfs and atomically stages it (`temp` + `fsync` + `rename`) into `/boot/EFI/freeside/uki-<kver>.efi`, deduplicated by kernel version.
+2.  It reads base kernel parameters from `/usr/lib/kernel/cmdline` (`root=gpt-auto rw console=tty0 ...`), appends `rootflags=subvol=@rootfs_<gen>_<short_sha>`, and writes `/boot/loader/entries/freeside-<gen>-<short_sha>.conf`.
+3.  `/boot/loader/loader.conf` is initialized once by the installer with `default freeside-*`. `straylightd` does not rewrite `loader.conf` on updates; `systemd-boot` automatically selects the newest generation using `sort-key freeside` and `version <N>`, keeping prior entries selectable for rollback.
+
+### Planned UEFI Secure Boot (FLIP-0002 Phase 2)
+
+Enforced UEFI Secure Boot is a deferred Phase 2 target in [FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md):
+1.  `systemd-bootx64.efi` and `uki-<kver>.efi` will be signed exclusively upstream (zero private signing keys on client machines), and public certificates enrolled in firmware (`db`).
+2.  Unsigned `.conf` `options` lines are ignored under Secure Boot (local `.addon.efi` cmdline signing was explicitly rejected). Instead, an initramfs generator (`freeside-subvol-generator`) will read `systemd-boot`'s `LoaderEntrySelected` EFI variable, allow-list the generation name, and mount the corresponding sealed `@rootfs_*` subvolume.
 
 ---
 
-## 6. System Installation & Provisioning
+## 5. System Installation & Provisioning
 
-The **freeside-installer** (`freeside-install`) is a declarative, interactive TUI written in Python using the `textual` framework and packaged as a standalone PEX zipapp (`build/freeside-install`).
+The **freeside-installer** (`freeside-install`) is a declarative TUI written in Python (`textual`) and packaged as a standalone PEX zipapp (`build/freeside-install`). It performs **Stage 1 offline provisioning** from the Live ISO, while machine identity is completed on first boot via `systemd-firstboot`.
 
 ```mermaid
 graph TD
     boot["Freeside Live ISO Boot"]
-    partition["Partition & format targets<br/>(EFI System Partition + DPS Root Type UUID + LUKS2 Btrfs)"]
-    subvol["Build Btrfs Subvolume Tree<br/>• Create @rootfs_gen0, @var, (optional @home)<br/>• Set @rootfs_gen0 as default Btrfs subvolume"]
-    seed["Hydrate Target Rootfs<br/>(Extract compiled base & system package tarballs)"]
-    kernel["Deploy Unified Kernel Image (UKI)<br/>(Stage /boot/EFI/freeside/uki-kver.efi + loader/entries/freeside-gen0.conf)"]
-    tpm["Enroll cryptographically bound keys<br/>(Binds LUKS2 keys to physical Hardware TPM2)"]
-    state["Configure System Identity & State<br/>(Hostname, locale, root/user accounts, OverlayFS /etc)"]
+    partition["1. Partition & Format Targets<br/>(ESP + DPS Root Type UUID + LUKS2 Btrfs)"]
+    subvol["2. Create Btrfs Subvolumes<br/>(@rootfs_gen0, @var, optional @home; set default)"]
+    seed["3. Hydrate Target Rootfs<br/>(Extract base & system archives, UsrMerge symlinks)"]
+    prov["4. Offline Provisioning<br/>(Mount /etc overlay, sysusers, admin user, state.toml, network carryover)"]
+    uki["5. Bootloader & TPM2<br/>(bootctl install, stage uki-kver.efi, freeside-gen0.conf, optional TPM2)"]
+    seal["6. Seal @rootfs_gen0 Read-Only"]
+    firstboot["7. First Boot (Post-Install)<br/>(systemd-firstboot sets hostname, locale, keymap, timezone, machine-id)"]
 
-    boot --> partition
-    partition --> subvol
-    subvol --> seed
-    seed --> kernel
-    kernel --> tpm
-    tpm --> state
+    boot --> partition --> subvol --> seed --> prov --> uki --> seal --> firstboot
 ```
 
-### Provisions and Security Configuration
+### Offline Provisioning & Security Configuration
 
-1.  **Target Disk Formatting & DPS Type UUIDs ([FLIP-0001](../flips/FLIP-0001-discoverable-partitions-spec.md)):** Sets up a clean GPT partition layout:
-    *   **Partition 1:** FAT32 (EFI System Partition, ESP), mounted to `/boot`.
-    *   **Partition 2:** Assigned the systemd Discoverable Partitions Specification (DPS) Linux root (x86-64) type UUID (`4f68bce3-e8cd-4db1-96e7-fbcaf984b709`) and formatted with LUKS2 (`argon2id`) containing the Btrfs pool.
-2.  **Subvolume Layout Creation:** Configures the Btrfs pool layout (`compress=zstd:3`):
-    *   `@rootfs_gen0` (initial immutable system generation, set as the default Btrfs subvolume via `btrfs subvolume set-default`)
-    *   `@var` (persistent local storage, mounted read-write)
-    *   `@home` (optional dedicated user home subvolume)
-3.  **System Hydration Phase:** Extracts the local package archives (`base` and `system` groups) and initializes UsrMerge symlinks and `/var/lib/freeside/mutable-etc` OverlayFS directories.
-4.  **Bootstrapping the UKI ([FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md)):** Installs `systemd-boot` via `bootctl`, copies the pre-built Unified Kernel Image (`uki-<kver>.efi`) to `/boot/EFI/freeside/uki-<kver>.efi` and `/boot/EFI/BOOT/BOOTX64.EFI` (UEFI default fallback path), and writes `/boot/loader/entries/freeside-gen0.conf` plus `/boot/loader/loader.conf`.
-5.  **TPM2 & Encryption Binding:** Optionally binds the LUKS2 decryption key directly to the machine's Hardware TPM2 chip utilizing `systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7`.
+1.  **Target Disk Formatting & DPS Type UUIDs ([FLIP-0001](../flips/FLIP-0001-discoverable-partitions-spec.md)):** Creates a GPT layout:
+    *   **Partition 1:** FAT32 EFI System Partition (ESP), mounted to `/boot`.
+    *   **Partition 2:** Assigned the systemd Discoverable Partitions Specification (DPS) Linux root (x86-64) type UUID (`4f68bce3-e8cd-4db1-96e7-fbcaf984b709`) and formatted with LUKS2 (`argon2id`) containing the `freeside_system` Btrfs pool.
+2.  **Subvolume Layout Creation:** Formats Btrfs and creates `@rootfs_gen0`, `@var`, and optionally `@home` (mounted with `compress=zstd:3`), marking `@rootfs_gen0` as the default subvolume via `btrfs subvolume set-default`.
+3.  **System Hydration:** Extracts `base` and `system` package tarballs into `@rootfs_gen0` and establishes UsrMerge symlinks.
+4.  **Offline Provisioning:** Mounts `/etc` OverlayFS (`mutable-etc` / `etc-work` on `@var`), runs `systemd-sysusers --root=...`, creates the initial admin user via `useradd --root`, stages `/var/lib/freeside/installation-plan.toml`, seeds `/etc/freeside/packages.toml` and `/usr/lib/freeside/state.toml`, and carries over any Live ISO Wi-Fi (`.psk`) or `systemd-networkd` (`.network`) configurations.
+5.  **Bootloader & TPM2:** Installs `systemd-boot` via `bootctl install` (populating `/boot/EFI/systemd/` and `/boot/EFI/BOOT/BOOTX64.EFI`), copies `uki-<kver>.efi` to `/boot/EFI/freeside/uki-<kver>.efi`, writes `/boot/loader/loader.conf` (`default freeside-*`) and `/boot/loader/entries/freeside-gen0.conf`, and optionally binds LUKS2 unlock to TPM2 via `systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7`.
+6.  **Sealing & First Boot:** Flushes and seals `@rootfs_gen0` read-only (`ro = true`). On the target machine's first boot, `systemd-firstboot.service` interactively configures hostname, locale, keymap, timezone, and `/etc/machine-id`.
 
 ---
 
-## 7. Transactional Update & Rollback Flow
+## 6. Transactional Update & Rollback Flow
 
-Freeside treats the entire distribution tree (`<tree_hash>`) as a single atomic version unit. By default, systems track `latest_tree` from `channel.toml`; rolling back a package or system update means either selecting an earlier `freeside-<gen>-<short_sha>.conf` entry in `systemd-boot` or pinning `tree = "<tree_hash>"` in `/etc/freeside/packages.toml`.
+Freeside treats the entire distribution tree (`<tree_hash>`) as a single atomic version unit. By default, systems track `latest_tree` from `channel.toml`; rolling back means booting an earlier `freeside-<gen>-<short_sha>.conf` entry in `systemd-boot`, running `straylight gen rollback`, or pinning `tree = "<tree_hash>"` in `/etc/freeside/packages.toml`.
+
+> [!IMPORTANT]
+> **Whole-Tree Atomicity Trade-off:** Because every generation resolves against a single immutable channel tree (`trees/<tree_hash>.toml`), users **cannot mix and match** individual library or application versions across different trees (for example, holding back a single shared library while upgrading the rest of the system). All pinning and rollbacks operate strictly at the whole-tree / generation level.
 
 ### Operator Flow: System Synchronization (`straylight sync`)
 
-`straylight sync` connects over Varlink (`/run/straylightd.sock`) to `straylightd` (authorized via Polkit or `uid == 0` fast-path), performs 3-way Merkle reconciliation across desired state (`/etc/freeside/packages.toml`), installed state (`/usr/lib/freeside/tree.toml`), and the upstream repo (`channel.toml` → `trees/<tree_hash>.toml`), and executes an atomic Btrfs generation swap:
+`straylight sync` connects over Varlink (`/run/straylightd.sock`) to `straylightd` (authorized via Polkit or `uid == 0`), performs a 3-way Merkle reconciliation across desired state (`/etc/freeside/packages.toml`), installed state (`/usr/lib/freeside/state.toml`), and the upstream repo (`channel.toml` → `trees/<tree_hash>.toml`), and executes an atomic Btrfs generation swap:
 
 ```mermaid
 flowchart TD
     start["Operator triggers 'straylight sync'"] --> lock["Acquire flock &amp; recover any stale staging state"]
-    lock --> read["3-way diff: packages.toml + /usr/lib/freeside/tree.toml + channel.toml / trees/hash.toml"]
+    lock --> read["3-way diff: packages.toml + /usr/lib/freeside/state.toml + channel.toml / trees/hash.toml"]
     read --> changed{"Delta non-empty?"}
     changed -->|No| noop["Exit 0 (already up to date)"]
     changed -->|Yes| dl["Download &amp; SHA256-verify tarballs into /var/cache/straylight/packages"]
     dl --> pool["Mount Btrfs subvolid=5 at /run/straylight/pool (RAII Drop guard)"]
     pool --> snap["Snapshot @rootfs_current &rarr; @rootfs.next (CoW) &amp; set ro = false"]
-    snap --> apply["Remove dropped pkgs via db/*.files; extract updates, run declarative triggers &amp; write tree.toml"]
+    snap --> apply["Remove dropped pkgs via db/*.files; extract updates, run triggers &amp; write state.toml"]
     apply --> seal["Seal @rootfs.next ro = true, rename &rarr; @rootfs_gen_hash, btrfs filesystem sync"]
-    seal --> uki["Stage /boot/EFI/freeside/uki-kver.efi &amp; /boot/loader/entries/freeside-gen-hash.conf"]
-    uki --> boot["Update loader.conf default, set default Btrfs subvolume &amp; clear sync-state.toml"]
+    seal --> uki["Stage deduplicated /boot/EFI/freeside/uki-kver.efi (if new)"]
+    uki --> commit["Set default Btrfs subvolume, write /boot/loader/entries/freeside-gen-hash.conf &amp; clear sync-state.toml"]
 ```
 
-* **Failure & Power-Loss Atomicity:** Any error during download, extraction, or declarative trigger execution triggers the RAII `BtrfsPoolGuard` to delete `@rootfs.next` and unmount `/run/straylight/pool`, leaving the active generation and default subvolume untouched. On boot after an unexpected power loss, `straylight-recover.service` (`ConditionPathExists=/var/lib/freeside/sync-state.toml`) runs `/usr/libexec/straylightd --recover-oneshot` to clean up any partial `@rootfs.next`, `*.straylight_tmp`, or orphaned loader/UKI artifacts.
+*   **Failure & Power-Loss Atomicity:** Any error during download, extraction, or trigger execution triggers the RAII `BtrfsPoolGuard` to delete `@rootfs.next` and unmount `/run/straylight/pool`, leaving the active generation and default subvolume untouched. On boot after an unexpected power loss, `straylight-recover.service` (`ConditionPathExists=/var/lib/freeside/sync-state.toml`) runs `/usr/libexec/straylightd --recover-oneshot` to clean up partial `@rootfs.next`, `*.straylight_tmp`, or orphaned loader/UKI artifacts.
+*   **Garbage Collection (`straylight prune`):** Deletes unpinned old `@rootfs_*` subvolumes alongside their `/boot/loader/entries/freeside-*.conf` files, and removes any `/boot/EFI/freeside/uki-*.efi` binary no longer referenced by a retained boot entry.
+
+---
+
+*For contributor repository layout and local build workflows, see the [Local Development Guide](../guides/local_development.md) and [Rig Architecture Specification](rig.md).*
