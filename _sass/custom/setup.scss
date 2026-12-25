@@ -1,20 +1,21 @@
-// Wintermute UI Palette
-$wm-bg: #111113;
-$wm-sidebar: #161619;
-$wm-surface: #18181b;
-$wm-elevated: #202024;
-$wm-border: #2b2b30;
-$wm-ink: #ebeae6;
-$wm-heading: #f7f6f3;
-$wm-muted: #a09f9a;
-$wm-code-bg: #0e0e10;
-$wm-violet: #a594ff;
+// Freeside OS / Wintermute Unified Palette
+$wm-bg: #090c14;
+$wm-sidebar: #0d1220;
+$wm-surface: #101522;
+$wm-elevated: #141b2c;
+$wm-border: #1f293d;
+$wm-border-strong: #2c3a56;
+$wm-ink: #e8ecf4;
+$wm-heading: #f5f8ff;
+$wm-muted: #98a6bd;
+$wm-code-bg: #0c101b;
 
-// Restrained Magenta Neon Accents
+// Brand Accents (Cyan -> Violet -> Magenta)
+$wm-cyan: #47e5ff;
+$wm-violet: #9b72ff;
 $wm-magenta-link: #e86ed4;
-$wm-magenta-bright: #f062d8;
-$wm-magenta-neon: #e84fd1;
-$wm-magenta-deep: #b832a8;
+$wm-magenta-bright: #f042d4;
+$wm-magenta-deep: #c83cb9;
 
 // Custom callout color scale for Just the Docs (magenta)
 $magenta-000: #3d1437;

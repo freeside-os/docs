@@ -21,11 +21,13 @@ nav_enabled: true
 
 # Auxiliary links
 aux_links:
-  "Freeside OS on GitHub":
+  "← Freeside OS":
+    - "https://freeside-os.github.io/"
+  "GitHub":
     - "https://github.com/freeside-os"
-  "Docs Repository":
+  "Docs Repo":
     - "https://github.com/freeside-os/docs"
-aux_links_new_tab: true
+aux_links_new_tab: false
 
 # Edit on GitHub
 gh_edit_link: true

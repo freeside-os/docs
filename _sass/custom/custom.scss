@@ -1,6 +1,6 @@
-// Wintermute Dark + Restrained Magenta Neon Theme Overrides
+// Freeside OS Unified Dark Theme Overrides (Deep Space Navy + Cyan-to-Magenta)
 
-// Sharp technical geometry & crisp hairline borders
+// Crisp technical geometry & hairline borders
 .btn,
 .search-input,
 .search-results,
@@ -10,21 +10,22 @@ figure.highlight,
 .callout,
 blockquote.gh-alert,
 table {
-  border-radius: 3px;
+  border-radius: 6px;
 }
 
-// Subtle magenta-to-violet hairline accent on top of the site
 .main-header {
-  border-bottom: 1px solid #2b2b30;
-  background-color: #111113;
+  border-bottom: 1px solid #182032;
+  background-color: #090c14;
 }
 
 .side-bar {
-  border-right: 1px solid #2b2b30;
+  border-right: 1px solid #1f293d;
+  background-color: #0d1220;
 }
 
+// Cyan -> Violet -> Magenta hairline accent at top of sidebar header
 .site-header {
-  border-bottom: 1px solid #2b2b30;
+  border-bottom: 1px solid #1f293d;
   position: relative;
 
   &::before {
@@ -34,14 +35,32 @@ table {
     left: 0;
     right: 0;
     height: 2px;
-    background: linear-gradient(90deg, #e84fd1 0%, #a594ff 60%, transparent 100%);
+    background: linear-gradient(90deg, #47e5ff 0%, #9b72ff 52%, #f042d4 100%);
   }
 }
 
-// H1 subtle hairline underline
+// S2 Sliced Monolith Spindle mark alongside the Freeside OS title
+.site-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+
+  &::before {
+    content: "";
+    display: inline-block;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    background: url("../logo.svg") center / contain no-repeat;
+  }
+}
+
+// H1 subtle gradient underline
 .main-content h1:first-of-type {
-  padding-bottom: 0.45rem;
-  border-bottom: 1px solid #2b2b30;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid #1f293d;
   position: relative;
 
   &::after {
@@ -49,90 +68,94 @@ table {
     position: absolute;
     bottom: -1px;
     left: 0;
-    width: 72px;
-    height: 1px;
-    background: linear-gradient(90deg, #e86ed4, #a594ff);
+    width: 84px;
+    height: 2px;
+    background: linear-gradient(90deg, #47e5ff 0%, #9b72ff 52%, #f042d4 100%);
   }
 }
 
-// Active sidebar navigation item: thin magenta accent bar + subtle glow
+// Active sidebar navigation item: magenta accent bar + subtle glow
 .nav-list .nav-list-item .nav-list-link.active {
-  color: #f7f6f3;
-  background-color: #202024;
+  color: #f5f8ff;
+  background-color: #141b2c;
   border-left: 2px solid #e86ed4;
-  box-shadow: 0 0 8px rgba(232, 110, 212, 0.25);
+  box-shadow: 0 0 10px rgba(232, 110, 212, 0.2);
 }
 
 .nav-list .nav-list-item .nav-list-link:hover {
-  color: #f7f6f3;
-  background-color: rgba(32, 32, 36, 0.7);
+  color: #f5f8ff;
+  background-color: rgba(20, 27, 44, 0.75);
 }
 
 // Search input focus ring
 .search-input:focus {
-  border-color: #e86ed4;
-  box-shadow: 0 0 8px rgba(232, 110, 212, 0.25);
+  border-color: #47e5ff;
+  box-shadow: 0 0 0 2px rgba(71, 229, 255, 0.2);
   outline: none;
 }
 
 // Links
 .main-content a:not(.btn) {
-  text-decoration-color: rgba(232, 110, 212, 0.35);
+  color: #47e5ff;
+  text-decoration-color: rgba(71, 229, 255, 0.35);
   text-underline-offset: 2px;
 
   &:hover {
-    color: #f062d8;
-    text-decoration-color: #f062d8;
+    color: #7eeeff;
+    text-decoration-color: #47e5ff;
   }
 }
 
 // Clean code blocks & inline code
 code {
-  background-color: #0e0e10;
-  border: 1px solid #2b2b30;
-  border-radius: 3px;
-  padding: 0.12em 0.35em;
+  background-color: rgba(71, 229, 255, 0.08);
+  border: 1px solid rgba(71, 229, 255, 0.16);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
   font-size: 0.875em;
+  color: #f5f8ff;
 }
 
 div.highlighter-rouge,
 pre.highlight,
 figure.highlight {
-  background-color: #0e0e10;
-  border: 1px solid #2b2b30;
+  background-color: #0c101b;
+  border: 1px solid #1f293d;
 
   code {
+    background-color: transparent;
     border: none;
     padding: 0;
+    color: #d6e2f5;
   }
 }
 
 // Clean tables
 .table-wrapper {
-  border: 1px solid #2b2b30;
-  border-radius: 3px;
+  border: 1px solid #1f293d;
+  border-radius: 6px;
 }
 
 table {
   th {
-    background-color: #202024;
-    color: #f7f6f3;
-    border-bottom: 1px solid #2b2b30;
+    background-color: #141b2c;
+    color: #f5f8ff;
+    border-bottom: 1px solid #1f293d;
   }
 
   td {
-    border-bottom: 1px solid #2b2b30;
+    border-bottom: 1px solid #182032;
   }
 }
 
 // GitHub-style alert callouts (progressively enhanced by footer_custom.html)
 blockquote.gh-alert {
   margin: 1rem 0;
-  padding: 0.75rem 1rem;
-  background-color: #18181b;
-  border: 1px solid #2b2b30;
+  padding: 0.85rem 1rem;
+  background-color: #101522;
+  border: 1px solid #1f293d;
   border-left-width: 3px;
-  color: #ebeae6;
+  color: #e8ecf4;
   font-style: normal;
 
   .gh-alert-title {
@@ -140,9 +163,9 @@ blockquote.gh-alert {
     align-items: center;
     gap: 0.45rem;
     font-weight: 600;
-    font-size: 0.85rem;
+    font-size: 0.82rem;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
     margin-bottom: 0.4rem;
   }
 
@@ -152,8 +175,8 @@ blockquote.gh-alert {
 }
 
 blockquote.gh-alert-note {
-  border-left-color: #a594ff;
-  .gh-alert-title { color: #a594ff; }
+  border-left-color: #9b72ff;
+  .gh-alert-title { color: #9b72ff; }
 }
 
 blockquote.gh-alert-tip {
@@ -167,8 +190,8 @@ blockquote.gh-alert-important {
 }
 
 blockquote.gh-alert-warning {
-  border-left-color: #facc15;
-  .gh-alert-title { color: #facc15; }
+  border-left-color: #fbbf24;
+  .gh-alert-title { color: #fbbf24; }
 }
 
 blockquote.gh-alert-caution {
