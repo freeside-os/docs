@@ -1,8 +1,8 @@
 ---
-layout: default
+layout: flip
 parent: FLIPs
 nav_order: 2
-flip: 0002
+flip: "0002"
 title: "FLIP-0002: Secure Boot Rollback"
 authors: ["Lead Engineer & Freeside OS Core Team"]
 status: deferred

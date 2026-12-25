@@ -198,3 +198,105 @@ blockquote.gh-alert-caution {
   border-left-color: #f87171;
   .gh-alert-title { color: #f87171; }
 }
+
+// FLIP Metadata Header & Status Pills
+.flip-meta {
+  margin: 1.25rem 0 1.75rem;
+  padding: 1rem 1.2rem;
+  background-color: #101522;
+  border: 1px solid #1f293d;
+  border-radius: 8px;
+}
+
+.flip-meta-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.85rem;
+  border-bottom: 1px solid #182032;
+}
+
+.flip-id {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #98a6bd;
+  letter-spacing: 0.04em;
+}
+
+.flip-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.75rem 1.25rem;
+  margin: 0;
+
+  dt {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #98a6bd;
+    margin-bottom: 0.2rem;
+  }
+
+  dd {
+    margin: 0;
+    font-size: 0.875rem;
+    color: #e8ecf4;
+  }
+}
+
+.flip-status {
+  display: inline-block;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid #2c3a56;
+  background-color: #141b2c;
+  color: #98a6bd;
+  white-space: nowrap;
+}
+
+.flip-status-implemented {
+  color: #47e5ff;
+  border-color: rgba(71, 229, 255, 0.45);
+  background-color: rgba(71, 229, 255, 0.12);
+}
+
+.flip-status-accepted {
+  color: #4ade80;
+  border-color: rgba(74, 222, 128, 0.45);
+  background-color: rgba(74, 222, 128, 0.12);
+}
+
+.flip-status-proposed {
+  color: #9b72ff;
+  border-color: rgba(155, 114, 255, 0.45);
+  background-color: rgba(155, 114, 255, 0.12);
+}
+
+.flip-status-draft {
+  color: #98a6bd;
+  border-color: #2c3a56;
+  background-color: rgba(152, 166, 189, 0.1);
+}
+
+.flip-status-deferred {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.45);
+  background-color: rgba(251, 191, 36, 0.12);
+}
+
+.flip-status-rejected,
+.flip-status-withdrawn,
+.flip-status-withdrew {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.45);
+  background-color: rgba(248, 113, 113, 0.12);
+}

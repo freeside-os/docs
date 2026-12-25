@@ -1,11 +1,11 @@
 ---
-layout: default
+layout: flip
 parent: FLIPs
 nav_order: 1
-flip: 0001
+flip: "0001"
 title: "FLIP-0001: Discoverable Partitions"
 authors: ["Lead Engineer & Freeside OS Core Team"]
-status: accepted
+status: implemented
 created: 2026-07-28
 type: architectural
 component: installer
