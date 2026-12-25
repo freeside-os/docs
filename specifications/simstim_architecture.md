@@ -1,8 +1,9 @@
 ---
 layout: default
 title: Simstim Architecture
-parent: Specifications
-nav_order: 4
+grand_parent: Specifications
+parent: Future
+nav_order: 1
 description: Declarative developer workstation subsystem, Btrfs snapshot lifecycle, UID/GID mapping, PTY multiplexing, and nested Podman virtualization.
 ---
 

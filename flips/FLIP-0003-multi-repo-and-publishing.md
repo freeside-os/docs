@@ -1,9 +1,9 @@
 ---
 layout: default
 parent: FLIPs
-nav_order: 4
+nav_order: 3
 flip: 0003
-title: "Multi-Repository Model, Content-Addressed Publishing & straylight-registry"
+title: "FLIP-0003: Multi-Repo Publishing"
 authors: ["Lead Engineer & Freeside OS Core Team"]
 status: accepted
 created: 2026-12-20

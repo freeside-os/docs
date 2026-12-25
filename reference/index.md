@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Reference
-nav_order: 4
+nav_order: 5
 description: Authoritative schemas and registries for Freeside OS.
 ---
 

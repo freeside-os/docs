@@ -1,11 +1,11 @@
 ---
 layout: default
-title: Guides
-nav_order: 2
+title: Developer Guides
+nav_order: 3
 description: Hands-on developer and contributor guides for Freeside OS.
 ---
 
-# Guides
+# Developer Guides
 
 Hands-on workflows for developing, packaging, building live images, customizing the initrd, and operating the Wintermute AI harness.
 

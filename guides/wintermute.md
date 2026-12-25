@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Wintermute AI Harness
-parent: Guides
+parent: Developer Guides
 nav_order: 5
 description: Operate and configure the Wintermute autonomous agentic development platform.
 ---

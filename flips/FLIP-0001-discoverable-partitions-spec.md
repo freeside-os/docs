@@ -3,7 +3,7 @@ layout: default
 parent: FLIPs
 nav_order: 1
 flip: 0001
-title: "Zero-Config Boot via systemd Discoverable Partitions Specification (DPS)"
+title: "FLIP-0001: Discoverable Partitions"
 authors: ["Lead Engineer & Freeside OS Core Team"]
 status: accepted
 created: 2026-07-28

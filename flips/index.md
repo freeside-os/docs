@@ -1,7 +1,7 @@
 ---
 layout: default
 title: FLIPs
-nav_order: 5
+nav_order: 6
 description: Freeside Linux Improvement Proposals (design proposals and RFCs).
 ---
 

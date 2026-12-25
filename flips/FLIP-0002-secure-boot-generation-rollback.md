@@ -1,9 +1,9 @@
 ---
 layout: default
 parent: FLIPs
-nav_order: 3
+nav_order: 2
 flip: 0002
-title: "Upstream-Signed UKIs & Zero-Local-Key Secure Boot Generation Rollback"
+title: "FLIP-0002: Secure Boot Rollback"
 authors: ["Lead Engineer & Freeside OS Core Team"]
 status: deferred
 created: 2026-12-17

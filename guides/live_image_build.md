@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Building Live Images
-parent: Guides
+parent: Developer Guides
 nav_order: 3
 description: Build the SquashFS live system image and boot it in QEMU.
 ---

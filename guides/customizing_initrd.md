@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Customizing the Initrd
-parent: Guides
+parent: Developer Guides
 nav_order: 4
 description: Customize the initramfs, build a custom CPIO, and repackage into a UEFI bootable UKI.
 ---

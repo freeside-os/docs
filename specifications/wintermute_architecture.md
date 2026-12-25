@@ -2,7 +2,7 @@
 layout: default
 title: Wintermute Architecture
 parent: Specifications
-nav_order: 5
+nav_order: 6
 description: System architecture, domain boundaries, stage-gate pipeline engine, and storage/runtime contracts for Wintermute.
 ---
 

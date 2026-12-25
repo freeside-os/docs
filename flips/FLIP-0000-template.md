@@ -1,9 +1,8 @@
 ---
 layout: default
-parent: FLIPs
-nav_order: 2
+nav_exclude: true
 flip: 0000
-title: "Proposal Title"
+title: "FLIP-0000: Template"
 authors: ["Author Name"]
 status: draft # [draft | proposed | accepted | rejected | deferred | withdrew]
 created: YYYY-MM-DD

@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Local Development
-parent: Guides
+parent: Developer Guides
 nav_order: 1
 description: Set up your local development workspace, bootstrapping sandbox, and package recipes.
 ---

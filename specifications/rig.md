@@ -2,7 +2,7 @@
 layout: default
 title: Rig Architecture & Specification
 parent: Specifications
-nav_order: 6
+nav_order: 5
 description: Host workspace conductor, tool boundaries, internal architecture, extension cookbook, and unified CI.
 ---
 

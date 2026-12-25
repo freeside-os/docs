@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Packaging Guide
-parent: Guides
+parent: Developer Guides
 nav_order: 2
 description: Write package manifests, build recipes, and manage source files in Freeside OS.
 ---
