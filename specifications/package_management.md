@@ -9,7 +9,7 @@ description: Package lifecycle, dependency resolution, and Straylight CLI/daemon
 # Freeside OS: Package Management & Deployment Specification
 
 > [!NOTE]
-> **Implementation Status:** `straylight` and `straylightd` implement socket-activated Varlink IPC (`/run/straylightd.sock`), Polkit + `SO_PEERCRED` authorization, 3-way Merkle tree synchronization over HTTP(S), single-pass Pacman-style package extraction/removal (`/usr/lib/freeside/db/<pkg>.files`), Btrfs `@rootfs_*` generation management, WAL crash recovery (`straylight-recover.service`), `status` / `add` / `remove` / `sync` / `install` / `uninstall` / `prune`, and `pkg build` / `pkg install`.
+> **Implementation Status:** `straylight` and `straylightd` implement socket-activated Varlink IPC (`/run/straylightd.sock`), Polkit + `SO_PEERCRED` authorization, 3-way Merkle tree synchronization over HTTP(S), single-pass Pacman-style package extraction/removal (`/usr/lib/freeside/db/<pkg>.files`), Btrfs `@rootfs_*` generation management, WAL crash recovery (`straylight-recover.service`), `status` / `add` / `remove` / `sync` / `gen {list, diff, rollback, pin, unpin, remove, prune}`, and `pkg build` / `pkg install`.
 >
 > **Post-Launch Roadmap:** `casync` chunking (`.caidx`), `versions` history lookup, `diff` / `reset` overlay commands, `freesidectl`, and the automated Wintermute curator loop are deferred to post-launch.
 
@@ -38,11 +38,16 @@ To minimize resident memory footprint, `straylightd` is activated on demand:
 | Method | Auth Required | Description |
 | :--- | :--- | :--- |
 | `Hello(client_name, client_version, protocol_version)` | No | Logs sanitized client identity and validates `protocol_version == 1`. |
-| `Status()` | No | Returns active `@rootfs_*` subvolume, staged/active tree/profile, desired config, and drift status. |
+| `Status()` | No | Returns active/pending `@rootfs_*` subvolumes, package diffs, last repo contact (`/var/lib/freeside/repo-state.toml`), desired config, and pending changes. |
 | `AddPackages(packages)` | `manage-packages` | Appends package(s) to `[packages].apps` in `/etc/freeside/packages.toml`. |
 | `RemovePackages(packages)` | `manage-packages` | Removes package(s) from `[packages].apps` and `[packages.local]` in `/etc/freeside/packages.toml`. |
 | `Sync(dry_run, add_packages, remove_packages)` | `sync` *(read-only when `dry_run`)* | Performs 3-way Merkle reconciliation, streams `ProgressEvent`s, and commits `@rootfs_<gen>_<hash>`. |
-| `Prune(keep, recover_only)` | `prune` | Cleans interrupted staging artifacts/WAL and prunes old `@rootfs_*` generations + ESP entries/UKIs beyond active/default + `keep`. |
+| `Prune(keep, recover_only, dry_run, older_than_secs, clean_cache)` | `prune` *(read-only when `dry_run`)* | Cleans interrupted staging artifacts/WAL, orphans, old unpinned `@rootfs_*` generations + ESP entries/UKIs, and optionally unreferenced cached tarballs. |
+| `ListGenerations()` | No | Lists all `@rootfs_*` generations with total & exclusive Btrfs sizes, dates, profiles, kernels, cache usage, and orphan report. |
+| `DiffGenerations(from, to)` | No | Diffs packages, profile, branch, and tree between two generations (defaults `to` to the running generation). |
+| `PinGeneration(generation, pinned)` | `prune` | Persists pinned generations in `/var/lib/freeside/pinned-generations.toml` to protect them from `gen prune` / `gen remove`. |
+| `RemoveGenerations(generations, dry_run)` | `prune` *(read-only when `dry_run`)* | Explicitly deletes inactive, unpinned generations and unreferenced boot entries/UKIs. |
+| `RollbackGeneration(generation)` | `sync` | Sets `btrfs subvolume set-default` to the previous or specified generation. |
 | `ImportLocalPackage(filename)` | `sync` | Receives a local tarball FD over `SCM_RIGHTS`, caches & hashes it under `/var/cache/straylight/packages/`, and registers `[packages.local.<pkg>]`. |
 
 ### 1.3 Peer Credential & Polkit Authorization
@@ -59,13 +64,16 @@ On every accepted connection, `straylightd` captures peer `(pid, uid, gid)` via 
 
 | Command | Execution Domain | Description |
 | :--- | :--- | :--- |
-| **`status [--json]`** | `straylightd` (`Status`) | Displays active generation, active/desired profile, tree hash, and drift (including pre-reboot staged state and removals). |
+| **`status [--json]`** | `straylightd` (`Status`) | Displays active/pending generations, last repo check, pending package/profile changes, and drift. |
 | **`add <pkg...>`** | `straylightd` (`AddPackages`) | Adds package(s) to `/etc/freeside/packages.toml` without mutating Btrfs. |
 | **`remove <pkg...>`** | `straylightd` (`RemovePackages`) | Removes package(s) from `/etc/freeside/packages.toml` (including `[packages.local]` overrides). |
-| **`sync [-n \| --dry-run]`** | `straylightd` (`Sync`) | Reconciles desired state, installed state, and target repo tree; creates next `@rootfs_*` generation (`-n` is strictly read-only and unauthenticated). |
-| **`install <pkg\|tarball...>`** | `straylightd` (`ImportLocalPackage` / `Sync`) | Installs remote packages or stages local `.tar.gz` overrides atomically into `[packages.local]` and syncs in one transaction. |
-| **`uninstall <pkg...>`** | `straylightd` (`RemovePackages` + `Sync`) | Removes package(s) and syncs in one transaction. |
-| **`prune [--keep N] [--recover-only]`** | `straylightd` (`Prune`) | Recovers interrupted syncs and deletes old generations + `/boot` entries/UKIs beyond active/default + `N` (default `3`). |
+| **`sync [-n \| --dry-run]`** | `straylightd` (`Sync`) | Reconciles desired state, installed state, and target repo tree; creates next `@rootfs_*` generation and updates `/var/lib/freeside/repo-state.toml` (`-n` is strictly read-only and unauthenticated). |
+| **`gen list [--json]`** (`ls`) | `straylightd` (`ListGenerations`) | Shows all installed generations with total & exclusive Btrfs sizes, dates, profiles, branches, trees, kernels, cache stats, and detected orphans. |
+| **`gen diff <from> [to] [--json]`** | `straylightd` (`DiffGenerations`) | Shows offline package/profile/branch/tree differences between two generations. |
+| **`gen rollback [gen]`** (`activate`) | `straylightd` (`RollbackGeneration`) | Sets the default boot subvolume to the previous (or specified) generation. |
+| **`gen pin \| unpin <gen>`** | `straylightd` (`PinGeneration`) | Protects or unprotects a generation from `gen prune` and `gen remove` (`/var/lib/freeside/pinned-generations.toml`). |
+| **`gen remove <gen...> [-n]`** (`rm`) | `straylightd` (`RemoveGenerations`) | Explicitly deletes inactive, unpinned generation(s) (`-n` is strictly read-only and unauthenticated). |
+| **`gen prune [--keep N] [--older-than DUR] [--cache] [--recover-only] [-n]`** | `straylightd` (`Prune`) | Recovers interrupted syncs/orphans, deletes old unpinned generations beyond `N` (default `3`, optionally filtered by age), and optionally cleans unreferenced cached tarballs (`-n` is strictly read-only and unauthenticated). |
 | **`pkg build ...`** | Local Dev CLI | Compiles packages inside isolated `systemd-nspawn` sandboxes (`--bind-ro` recipes, scoped `meta`/`logs`/`workspace` or `--tmpfs`, `env_clear()`). |
 | **`pkg install --root <DIR> <target>`** | Local Dev CLI | Offline rootfs staging only (requires `--root` or `STRAYLIGHT_RW_SYSTEM_ROOT`; does not write `packages.toml`). |
 | **`pkg upload --pkg <name>... --pr <N>`** | Local Dev CLI | Signs a `freeside-pr-attestation-v1` batch with the user's SSH Ed25519 key and uploads tarballs to `straylight-registry` (no `straylightd`). |
