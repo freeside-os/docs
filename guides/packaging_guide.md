@@ -63,6 +63,11 @@ CONFIGURE_ARGS = "--prefix=/usr --openssldir=/etc/ssl --libdir=lib shared zlib-d
     *   `base`: Core runtime packages (libc, shell, ssl, basic tools).
     *   `builder`: Compilers, linkers, development libraries, and build systems.
     *   `system`: User-space system utilities (init systems, package manager, editors).
+    *   `linux`: Linux kernel builds, initramfs generation, and kernel-adjacent support libraries.
+    *   `server`: Server utilities, container runtimes, and network diagnostic tools.
+    *   `desktop`: Desktop environment and Wayland packages (planned post-launch).
+    *   `extra`: Optional, pick-and-choose packages not included in any default system profile (`core`, `server`, `dev`), such as packages with no dependents or alternatives to core tools.
+    *   `live-image`: Tools and early-boot overlays for building bootable live ISO images.
 
 #### `[[sources]]` (array of tables)
 Freeside supports multiple sources per package. They are downloaded or copied into the build workspace's `src/` directory.

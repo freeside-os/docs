@@ -21,7 +21,7 @@ Stored under `packages/<name>/package.manifest` to declare metadata, compile/run
 name = "pkg-name"                        # string: unique identifier
 version = "1.0.0"                        # string: package version
 description = "Short summary"            # string: descriptive summary
-group = "base"                           # string: 'base' | 'builder' | 'system'
+group = "base"                           # string: 'base' | 'builder' | 'system' | 'linux' | 'server' | 'desktop' | 'extra' | 'live-image'
 dependencies = ["musl"]                  # array of strings: runtime dependencies
 
 [[sources]]
