@@ -93,10 +93,10 @@ Configuration separates infrastructure, role permissions, and reusable workflows
 
 | Template | Default Domains | Flow & Invariants |
 | :--- | :--- | :--- |
-| **`package_lifecycle`** | `packages` | `scaffold_or_edit` -> `static_verify` (`pkg::verify`, `pkg::resolve`) -> `sandbox_build` (`pkg::build`) -> `troubleshoot_build` (`run_only_on_failure = true`, `attach_build_logs = true`) -> `compliance_review` (`read_only`, `pass_git_diff`, `skip_next_gate_if_unmodified`) -> `reverify_after_review` -> `commit` |
-| **`tdd_coding`** | `straylight`, `installer`, `fstools`, `wintermute` (`complex`) | `write_tests` (test-file scope guard) -> `implement` (dirty-worktree aware) -> `validate_green` (`@domain_test`) -> `refactor` (`skip_next_gate_if_unmodified`) -> `validate_refactor` -> `commit` |
-| **`standard_change`** | `docs`, plus `simple` code fixes | `implement` (`doc_writer` when `domain == "docs"`) -> `validate_1` (`@domain_test`) -> `refactor` -> `validate_2` -> `commit` |
-| **`verify_and_commit`** | Recovery | `validate_existing` (`@domain_test`) -> `troubleshoot_existing` (on fail) -> `review` -> `validate_after_review` -> `commit` |
+| **`package_lifecycle`** | `packages` | `scaffold_or_edit` -> `static_verify` (`pkg::verify`, `pkg::resolve`) -> `sandbox_build` (`pkg::build`) -> `troubleshoot_build` (`run_only_on_failure = true`, `attach_build_logs = true`) -> `compliance_review` (`read_only`, `pass_git_diff`, `on_fail_goto = "scaffold_or_edit"`) -> `commit` |
+| **`tdd_coding`** | `straylight`, `installer`, `fstools`, `wintermute` (`complex`) | `write_tests` (test-file scope guard) -> `implement` (dirty-worktree aware) -> `validate_green` (`@domain_test`) -> `review` (`read_only`, `pass_git_diff`, `on_fail_goto = "implement"`) -> `commit` |
+| **`standard_change`** | `docs`, plus `simple` code fixes | `implement` (`doc_writer` when `domain == "docs"`) -> `validate_1` (`@domain_test`) -> `review` (`read_only`, `pass_git_diff`, `on_fail_goto = "implement"`) -> `commit` |
+| **`verify_and_commit`** | Recovery | `validate_existing` (`@domain_test`) -> `troubleshoot_existing` (on fail) -> `review` (`read_only`, `pass_git_diff`, `on_fail_goto = "troubleshoot_existing"`) -> `commit` |
 | **`investigation_audit`** | Explicit | `research` -> `synthesize` (both `read_only = true`, zero commits or mutations) |
 
 ### Antigravity SDK Guardrails ([antigravity_harness.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/antigravity_harness.py))
