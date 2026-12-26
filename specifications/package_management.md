@@ -28,7 +28,7 @@ To minimize resident memory footprint, `straylightd` is activated on demand:
 
 1. **Socket Unit:** `straylightd.socket` (enabled in `/usr/lib/systemd/system/sockets.target.wants/`) listens on `/run/straylightd.sock` (`SocketMode=0666` so any local user can connect and let Polkit enforce authorization).
 2. **On-Demand Activation:** `systemd` spawns `straylightd.service` (`/usr/libexec/straylightd`, without `network-online.target` dependency so offline commands activate immediately) passing the listening socket via `LISTEN_FDS` (fd 3, validated with `socket_acceptconn` and `FD_CLOEXEC`).
-3. **Bounded Thread-Per-Connection & Admission Control:** `straylightd` inspects peer credentials at `accept()`, enforces `MAX_TOTAL_CONNS = 16` (`ROOT_RESERVED_SLOTS = 2` reserved for `uid == 0`), `MAX_CONNS_PER_UID = 4`, 10-second idle read timeouts, and 64 KiB frame limits. Read-only RPCs run concurrently; mutating RPCs serialize behind an in-process `Mutex<()>` and `0600` `/run/straylight/sync.lock` (inside `0700` `/run/straylight/`).
+3. **Bounded Thread-Per-Connection & Admission Control:** `straylightd` inspects peer credentials at `accept()`, enforces `MAX_TOTAL_CONNS = 16` (`ROOT_RESERVED_SLOTS = 2` reserved for `uid == 0`), `MAX_CONNS_PER_UID = 4`, 10-second idle read timeouts, and asymmetric frame limits (`MAX_REQUEST_FRAME_BYTES = 64 KiB` inbound to preserve the DoS boundary on the `0666` socket; `MAX_REPLY_FRAME_BYTES = 16 MiB` outbound for large `list`/`search`/`show --files` responses). Read-only RPCs run concurrently; mutating RPCs serialize behind an in-process `Mutex<()>` and `0600` `/run/straylight/sync.lock` (inside `0700` `/run/straylight/`).
 4. **Handshake, Streaming & Shutdown:** Clients send `org.freeside.straylight.Hello`, then invoke methods (`more: true` / `continues: true` streaming for `Sync` progress). `straylightd` handles `SIGTERM`/`SIGINT` cleanly, draining active clients so `BtrfsPoolGuard` unmounts `/run/straylight/pool`, and exits after `STRAYLIGHTD_IDLE_TIMEOUT_SECS` (default `60`s) when idle.
 
 ### 1.2 Varlink Protocol (`org.freeside.straylight`)
@@ -49,6 +49,9 @@ To minimize resident memory footprint, `straylightd` is activated on demand:
 | `RemoveGenerations(generations, dry_run)` | `prune` *(read-only when `dry_run`)* | Explicitly deletes inactive, unpinned generations and unreferenced boot entries/UKIs. |
 | `RollbackGeneration(generation)` | `sync` | Sets `btrfs subvolume set-default` to the previous or specified generation. |
 | `ImportLocalPackage(filename)` | `sync` | Receives a local tarball FD over `SCM_RIGHTS`, caches & hashes it under `/var/cache/straylight/packages/`, and registers `[packages.local.<pkg>]`. |
+| `SearchPackages(queries, group, refresh, offline)` | No | Searches the cached or refreshed repository tree (`trees/<hash>.toml` under `/var/cache/straylight/trees/`) with installed/pending annotations. |
+| `ListPackages(explicit, local, upgradable, generation, refresh, offline)` | No | Lists installed packages in the running or specified generation, optionally filtered to `--explicit`, `--local`, or `--upgradable`. |
+| `ShowPackage(name, files, generation, refresh, offline)` | No | Returns merged installed + repository metadata, dependencies, reverse dependencies, profiles, sizes, and optional owned file paths. |
 
 ### 1.3 Peer Credential & Polkit Authorization
 
@@ -67,7 +70,10 @@ On every accepted connection, `straylightd` captures peer `(pid, uid, gid)` via 
 | **`status [--json]`** | `straylightd` (`Status`) | Displays active/pending generations, last repo check, pending package/profile changes, and drift. |
 | **`add <pkg...>`** | `straylightd` (`AddPackages`) | Adds package(s) to `/etc/freeside/packages.toml` without mutating Btrfs. |
 | **`remove <pkg...>`** | `straylightd` (`RemovePackages`) | Removes package(s) from `/etc/freeside/packages.toml` (including `[packages.local]` overrides). |
-| **`sync [-n \| --dry-run]`** | `straylightd` (`Sync`) | Reconciles desired state, installed state, and target repo tree; creates next `@rootfs_*` generation and updates `/var/lib/freeside/repo-state.toml` (`-n` is strictly read-only and unauthenticated). |
+| **`sync [-n \| --dry-run]`** | `straylightd` (`Sync`) | Reconciles desired state, installed state, and target repo tree; creates next `@rootfs_*` generation, caches `trees/<hash>.toml` under `/var/cache/straylight/trees/`, and updates `/var/lib/freeside/repo-state.toml` (`-n` is strictly read-only and unauthenticated). |
+| **`search <query...> [--group G] [--refresh \| --offline] [--json]`** | `straylightd` (`SearchPackages`) | Searches available packages in the repository tree (15-minute TTL cache with offline fallback). |
+| **`list [--explicit \| --local \| --upgradable] [--gen GEN] [--refresh \| --offline] [--json]`** (`ls`) | `straylightd` (`ListPackages`) | Lists installed packages (offline by default; `--upgradable` checks the repository tree). |
+| **`show <pkg> [-f \| --files] [--gen GEN] [--refresh \| --offline] [--json]`** (`info`) | `straylightd` (`ShowPackage`) | Shows detailed metadata, dependencies, reverse dependencies, profiles, and optionally owned files for an installed or available package. |
 | **`gen list [--json]`** (`ls`) | `straylightd` (`ListGenerations`) | Shows all installed generations with total & exclusive Btrfs sizes, dates, profiles, branches, trees, kernels, cache stats, and detected orphans. |
 | **`gen diff <from> [to] [--json]`** | `straylightd` (`DiffGenerations`) | Shows offline package/profile/branch/tree differences between two generations. |
 | **`gen rollback [gen]`** (`activate`) | `straylightd` (`RollbackGeneration`) | Sets the default boot subvolume to the previous (or specified) generation. |

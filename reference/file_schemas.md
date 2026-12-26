@@ -156,6 +156,9 @@ version = "1.2.6"
 tarball = "objects/tgz/<sha256>.tar.gz"
 sha256 = "<tarball_sha256_hex>"
 size = 1048576                           # integer: exact tarball size in bytes
+# description = "The musl C standard library" # optional: package summary from package.manifest
+# group = "base"                         # optional: package group from package.manifest
+# dependencies = []                      # optional: runtime dependencies from package.manifest
 # src_commit = "<git_sha>"               # optional: clean git commit SHA from meta/build.toml
 # recipe_sha256 = "<sha256_hex>"         # optional: deterministic recipe hash from meta/build.toml
 # caidx = "objects/casync/<sha256>.caidx"  # optional: post-launch casync index
@@ -241,9 +244,9 @@ staged_uki = "uki-7.1.3.efi"             # optional string: newly staged UKI fil
 
 ---
 
-## 9. Package File Ownership Database (`/usr/lib/freeside/db/<pkg>.files`)
+## 9. Package File Ownership Database (`/usr/lib/freeside/db/<pkg>.files` & `<pkg>.manifest`)
 
-Pacman-style newline-delimited list of all relative paths (regular files, symlinks, and hardlinks, with `/etc/...` relocated to `usr/share/freeside/etc/...`) owned by `<pkg>` inside a generation.
+Pacman-style newline-delimited list of all relative paths (regular files, symlinks, and hardlinks, with `/etc/...` relocated to `usr/share/freeside/etc/...`) owned by `<pkg>` inside a generation. Alongside `<pkg>.files`, `apply_package_tarball` also persists the package's `meta/package.manifest` at `/usr/lib/freeside/db/<pkg>.manifest` (and `remove_package` cleans up both files) so offline and cross-generation queries (`list`, `show`) always have full descriptions, groups, and dependency metadata.
 
 ```text
 usr/bin/straylight
