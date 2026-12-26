@@ -16,7 +16,7 @@ Authoritative blueprints for Freeside OS subsystems, sandboxing, package managem
 3. [Package Management](package_management.md) — Package lifecycle, dependency resolution, and Straylight CLI/daemon architecture.
 4. [fstools Builder Toolkit](fstools.md) — Low-level packaging, sandbox, initrd, and Live ISO builder engine.
 5. [Rig Architecture & Specification](rig.md) — Host workspace conductor, tool boundaries, internal architecture, and unified CI.
-6. [Wintermute Architecture](wintermute_architecture.md) — Multi-agent orchestration, worktrees, and tool execution model.
+6. [Wintermute Architecture](wintermute_architecture.md) — Conceptual model, agent organization, session/WorkUnit lifecycles, DAG orchestration, and stage-gate pipelines.
 
 ## Future & Experimental
 

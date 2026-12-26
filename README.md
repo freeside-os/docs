@@ -45,7 +45,7 @@ The documentation is organized into **[Guides](guides/index.md)** (step-by-step 
 *   **[Bootstrapping & Sandbox](specifications/bootstrapping_sandbox.md)**: Outlines Stage 0/1 compilation phases, topological sorting of packages inside Docker Alpine, host rootfs assembly (`fstools sandbox build`), and Straylight container execution.
 *   **[Package Management](specifications/package_management.md)**: Specifies the Straylight CLI/Daemon model, Unix socket peer authorization, differential package installation (`straylight install-pkg`), the ingestion pipeline, and the Wintermute curator test loop.
 *   **[Simstim Architecture](specifications/simstim_architecture.md)**: Specifies the declarative developer workstation subsystem, directory-based configuration (`.simstim`), Btrfs-backed snapshot lifecycle phases, host-guest UID/GID mapping, PTY terminal multiplexing, graphics/GPU forwarding, and nested rootless container virtualization.
-*   **[Wintermute Architecture](specifications/wintermute_architecture.md)**: Specifies the Pragmatic Hexagonal architecture, Google Antigravity SDK policies/hooks, stage-gate pipeline engine, `just` AST tool synthesis, and unified SQLite + hybrid memory storage.
+*   **[Wintermute Architecture](specifications/wintermute_architecture.md)**: Specifies Wintermute's core concepts (`Session`/`Task`, `WorkUnit`, `SubagentRun`), hub-and-spoke agent organization, DAG orchestration, separate Session/WorkUnit state machines, stage-gate pipelines, `rig_*` tool synthesis, and supporting subsystems.
 
 ### C. Reference
 *   **[Profiles Registry](reference/profiles_registry.md)**: Maps profile inheritance (`bootstrap` -> `builder` -> `server` -> `desktop`) and catalog lists of packages per group.
