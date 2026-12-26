@@ -38,7 +38,7 @@ To minimize resident memory footprint, `straylightd` is activated on demand:
 | Method | Auth Required | Description |
 | :--- | :--- | :--- |
 | `Hello(client_name, client_version, protocol_version)` | No | Logs sanitized client identity and validates `protocol_version == 1`. |
-| `Status()` | No | Returns active/pending `@rootfs_*` subvolumes, package diffs, last repo contact (`/var/lib/freeside/repo-state.toml`), desired config, and pending changes. |
+| `Status(refresh)` | No | Returns active/pending `@rootfs_*` subvolumes, package diffs, last repo contact (`/var/lib/freeside/repo-state.toml`), desired config, and pending changes; when `refresh` is `true`, refreshes upstream `head.toml` and tree cache first (soft-failing into `last_error` when offline). |
 | `AddPackages(packages)` | `manage-packages` | Appends package(s) to `[packages].apps` in `/etc/freeside/packages.toml`. |
 | `RemovePackages(packages)` | `manage-packages` | Removes package(s) from `[packages].apps` and `[packages.local]` in `/etc/freeside/packages.toml`. |
 | `Sync(dry_run, add_packages, remove_packages)` | `sync` *(read-only when `dry_run`)* | Performs 3-way Merkle reconciliation, streams `ProgressEvent`s, and commits `@rootfs_<gen>_<hash>`. |
@@ -67,10 +67,10 @@ On every accepted connection, `straylightd` captures peer `(pid, uid, gid)` via 
 
 | Command | Execution Domain | Description |
 | :--- | :--- | :--- |
-| **`status [--json]`** | `straylightd` (`Status`) | Displays active/pending generations, last repo check, pending package/profile changes, and drift. |
+| **`status [--refresh] [--json]`** | `straylightd` (`Status`) | Displays active/pending generations, last repo check, pending package/profile changes, and drift (`--refresh` checks upstream metadata first; `straylight-check.timer` runs this every 6 hours). |
 | **`add <pkg...>`** | `straylightd` (`AddPackages`) | Adds package(s) to `/etc/freeside/packages.toml` without mutating Btrfs. |
 | **`remove <pkg...>`** | `straylightd` (`RemovePackages`) | Removes package(s) from `/etc/freeside/packages.toml` (including `[packages.local]` overrides). |
-| **`sync [-n \| --dry-run]`** | `straylightd` (`Sync`) | Reconciles desired state, installed state, and target repo tree; creates next `@rootfs_*` generation, caches `trees/<hash>.toml` under `/var/cache/straylight/trees/`, and updates `/var/lib/freeside/repo-state.toml` (`-n` is strictly read-only and unauthenticated). |
+| **`sync [-n \| --dry-run]`** | `straylightd` (`Sync`) | Reconciles desired state, installed state, and target repo tree; creates next `@rootfs_*` generation, caches `trees/<hash>.toml` under `/var/cache/straylight/trees/`, and updates `/var/lib/freeside/repo-state.toml` (`-n` is unauthenticated and makes no Btrfs/boot/config changes while still recording the repo observation and caching the tree manifest). |
 | **`search <query...> [--group G] [--refresh \| --offline] [--json]`** | `straylightd` (`SearchPackages`) | Searches available packages in the repository tree (15-minute TTL cache with offline fallback). |
 | **`list [--explicit \| --local \| --upgradable] [--gen GEN] [--refresh \| --offline] [--json]`** (`ls`) | `straylightd` (`ListPackages`) | Lists installed packages (offline by default; `--upgradable` checks the repository tree). |
 | **`show <pkg> [-f \| --files] [--gen GEN] [--refresh \| --offline] [--json]`** (`info`) | `straylightd` (`ShowPackage`) | Shows detailed metadata, dependencies, reverse dependencies, profiles, and optionally owned files for an installed or available package. |
