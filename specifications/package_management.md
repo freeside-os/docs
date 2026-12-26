@@ -11,7 +11,7 @@ description: Package lifecycle, dependency resolution, and Straylight CLI/daemon
 > [!NOTE]
 > **Implementation Status:** `straylight` and `straylightd` implement socket-activated Varlink IPC (`/run/straylightd.sock`), Polkit + `SO_PEERCRED` authorization, 3-way Merkle tree synchronization over HTTP(S), single-pass Pacman-style package extraction/removal (`/usr/lib/freeside/db/<pkg>.files`), Btrfs `@rootfs_*` generation management, WAL crash recovery (`straylight-recover.service`), `status` / `add` / `remove` / `sync` / `gen {list, diff, rollback, pin, unpin, remove, prune}`, and `pkg build` / `pkg install`.
 >
-> **Post-Launch Roadmap:** `casync` chunking (`.caidx`), `versions` history lookup, `diff` / `reset` overlay commands, `freesidectl`, and the automated Wintermute curator loop are deferred to post-launch.
+> **Post-Launch Roadmap:** `casync` chunking (`.caidx`), `versions` history lookup, `diff` / `reset` overlay commands, and the automated Wintermute curator loop are deferred to post-launch.
 
 ---
 

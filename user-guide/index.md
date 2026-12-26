@@ -10,7 +10,7 @@ description: End-user documentation for Freeside OS (currently under active deve
 > [!WARNING]
 > **Under Active Development:** Freeside OS is currently in early alpha and is **not yet ready for general end-user adoption**. Interfaces, installation flows, and system profiles are actively evolving.
 
-This section will become the home for end-user installation, day-to-day system administration (`straylight` / `freesidectl`), `/etc` OverlayFS management, networking, and generation rollback guides once Freeside reaches a user-ready milestone.
+This section will become the home for end-user installation, day-to-day system administration (`straylight`), `/etc` OverlayFS management, networking, and generation rollback guides once Freeside reaches a user-ready milestone.
 
 ## Trying Freeside Today (Developers & Testers)
 
