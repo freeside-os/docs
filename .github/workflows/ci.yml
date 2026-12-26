@@ -28,10 +28,10 @@ jobs:
           ruby-version: "3.3"
           bundler-cache: true
       - name: Build site with Jekyll
-        run: bundle exec jekyll build
+        run: bundle exec jekyll build -d _site/docs
         env:
           JEKYLL_ENV: production
       - name: Check internal links
         uses: lycheeverse/lychee-action@v2
         with:
-          args: --offline --no-progress --root-dir _site _site
+          args: --offline --no-progress --root-dir ${{ github.workspace }}/_site _site/docs
