@@ -170,7 +170,6 @@ System management utilities, core system daemons, service orchestration, Unified
 | **`tzdata`** | `2026b` | Timezone and daylight-saving time data |
 | **`util-linux`** | `2.40.1` | Miscellaneous system utilities for Linux |
 | **`vim`** | `9.1.1000` | Improved vi-style text editor |
-| **`zsh`** | `5.9.3` | Z shell — powerful interactive shell and scripting language |
 
 ### D. The `linux` Group
 
@@ -210,3 +209,11 @@ User-facing server utilities, container runtimes, and network diagnostic tools.
 | **`podman`** | `5.8.3` | Daemonless container engine for OCI containers |
 | **`podman-docker`** | `5.8.3` | Docker CLI compatibility wrapper for Podman |
 | **`socat`** | `1.8.1.1` | Multipurpose relay for bidirectional data transfer |
+
+### G. The `extra` Group
+
+Opt-in, pick-and-choose packages not included in any default system profile (`core`, `server`, `dev`).
+
+| Package Name | Version | Description |
+| :--- | :--- | :--- |
+| **`zsh`** | `5.9.3` | Z shell — powerful interactive shell and scripting language |
