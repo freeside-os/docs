@@ -161,7 +161,7 @@ flowchart LR
 
 ### Core Dev Loop
 * `rig status [group]` — Freshness across host tools, packages, sandbox, and Live ISO (`-v`, `--json`).
-* `rig build [target] [--dry-run]` — Build any target (compiles artifacts only; use `rig test` / `rig ci` for tests; captured output by default, pass `-v/--verbose` to stream, or `--dry-run` to preview the minimal DAG rebuild plan):
+* `rig build [target] [--dry-run] [--skip-live-iso]` — Build any target (compiles artifacts only; use `rig test` / `rig ci` for tests; captured output by default, pass `-v/--verbose` to stream, or `--dry-run` to preview the minimal DAG rebuild plan):
   * `all` (default) — full pipeline up through Live ISO
   * `tools` — all host tools (`straylight`, `fstools`, `installer`)
   * `straylight` | `fstools` | `installer` — single host tool
@@ -171,6 +171,7 @@ flowchart LR
   * `--pkg <name>` — single OS package inside sandbox
   * `--pkg-group <group>` — all OS packages in a group (e.g. `base`, `system`)
   * `--dependents <pkg>` — reverse dependents of a package
+  * `--skip-live-iso` — rebuild all stale upstream artifacts (host tools, sandbox, packages) without assembling the Live ISO
 * `rig run [--installed] [--disk PATH] [--memory SIZE]` — Ensure Live ISO is fresh and boot QEMU (`--installed` boots the target disk directly).
 * `rig shell` — Interactive bash shell inside the compiler sandbox (`systemd-nspawn`).
 * `rig clean <tools|sandbox|live|packages|all|project> [--dry-run] [--include-disk] [-y/--yes]` — Clean workspace artifacts (target required; previews paths & sizes and prompts for confirmation; preserves `build/disk.img` unless `--include-disk`; never deletes block devices).
