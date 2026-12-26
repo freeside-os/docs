@@ -79,6 +79,6 @@ To construct a bootable UEFI PE executable (`.efi` file) from your customized in
     ```
 
 3.  **Boot the Custom UKI:**
-    Copy `freeside-custom.efi` directly to the EFI System Partition (ESP) at `/boot/EFI/Linux/` or boot it under QEMU using the live CD building target.
+    Copy `freeside-custom.efi` directly to the EFI System Partition (ESP) at `/boot/EFI/Linux/` (for standalone auto-discovered testing; managed Freeside installs stage deduplicated UKIs at `/boot/EFI/freeside/uki-<kver>.efi` with Type #1 entries per [FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md)) or boot it under QEMU using the live CD building target.
 
 For more details on package manifest specs, refer to the [Package Packaging Guide](packaging_guide.md) or the [Live Image Build Guide](live_image_build.md).

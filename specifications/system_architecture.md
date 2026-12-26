@@ -156,8 +156,10 @@ The active kernel command line is **not** hardcoded into the UKI for boot select
 ### Planned UEFI Secure Boot (FLIP-0002 Phase 2)
 
 Enforced UEFI Secure Boot is a deferred Phase 2 target in [FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md):
-1.  `systemd-bootx64.efi` and `uki-<kver>.efi` will be signed exclusively upstream (zero private signing keys on client machines), and public certificates enrolled in firmware (`db`).
-2.  Unsigned `.conf` `options` lines are ignored under Secure Boot (local `.addon.efi` cmdline signing was explicitly rejected). Instead, an initramfs generator (`freeside-subvol-generator`) will read `systemd-boot`'s `LoaderEntrySelected` EFI variable, allow-list the generation name, and mount the corresponding sealed `@rootfs_*` subvolume.
+1.  **Direct `systemd-boot` with Freeside `PK`/`KEK`/`db` keys** (no `shim` layer; preserve Microsoft `db` keys for Windows dual-boot), with `systemd-bootx64.efi`, `uki-<kver>.efi`, and upstream addons signed exclusively upstream (zero local signing keys by default) and SBAT revocation metadata.
+2.  **Deduplicated generation rollback:** Unsigned `.conf` `options` lines are ignored under Secure Boot. An initramfs generator (`freeside-subvol-generator`) reads `systemd-boot`'s `LoaderEntrySelected` EFI variable, allow-lists the generation name, and mounts the corresponding sealed `@rootfs_*` subvolume, paired with `+3` boot counting (`systemd-bless-boot.service`).
+3.  **Custom kernel command lines (Option B, no multi-profile UKIs):** Non-early config moves to `/usr/lib/{sysctl.d,modprobe.d,modules-load.d}/50-*.conf` + `/etc/` overrides; `packages/linux-uki/cmdline` trims to prod-safe defaults; common boot flags ship as an upstream-signed global addon catalog at `/boot/loader/addons/*.addon.efi` (including `serial-console.addon.efi` for QEMU/CI); power users may opt in to a secondary user-enrolled key signing `/boot/loader/addons/local.addon.efi`.
+4.  **Seamless UKI updates with TPM2:** A separate upstream PCR signing keypair signs PCR 11 (`enter-initrd`), replacing raw `--tpm2-pcrs=0+7` with `--tpm2-pcrs=7 --tpm2-public-key=<freeside-pcr-pub.pem> --tpm2-public-key-pcrs=11` alongside `systemd-pcrphase` and a recovery passphrase slot.
 
 ---
 
@@ -187,7 +189,7 @@ graph TD
 2.  **Subvolume Layout Creation:** Formats Btrfs and creates `@rootfs_gen0`, `@var`, and optionally `@home` (mounted with `compress=zstd:3`), marking `@rootfs_gen0` as the default subvolume via `btrfs subvolume set-default`.
 3.  **System Hydration:** Extracts `base` and `system` package tarballs into `@rootfs_gen0` and establishes UsrMerge symlinks.
 4.  **Offline Provisioning:** Mounts `/etc` OverlayFS (`mutable-etc` / `etc-work` on `@var`), runs `systemd-sysusers --root=...`, creates the initial admin user via `useradd --root`, stages `/var/lib/freeside/installation-plan.toml`, seeds `/etc/freeside/packages.toml` and `/usr/lib/freeside/state.toml`, and carries over any Live ISO Wi-Fi (`.psk`) or `systemd-networkd` (`.network`) configurations.
-5.  **Bootloader & TPM2:** Installs `systemd-boot` via `bootctl install` (populating `/boot/EFI/systemd/` and `/boot/EFI/BOOT/BOOTX64.EFI`), copies `uki-<kver>.efi` to `/boot/EFI/freeside/uki-<kver>.efi`, writes `/boot/loader/loader.conf` (`default freeside-*`) and `/boot/loader/entries/freeside-gen0.conf`, and optionally binds LUKS2 unlock to TPM2 via `systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7`.
+5.  **Bootloader & TPM2:** Installs `systemd-boot` via `bootctl install` (populating `/boot/EFI/systemd/` and `/boot/EFI/BOOT/BOOTX64.EFI`), copies `uki-<kver>.efi` to `/boot/EFI/freeside/uki-<kver>.efi`, writes `/boot/loader/loader.conf` (`default freeside-*`) and `/boot/loader/entries/freeside-gen0.conf`, and optionally binds LUKS2 unlock to TPM2 via `systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=0+7` *(Phase 2 switches to PCR 7 + signed PCR 11 per [FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md))*.
 6.  **Sealing & First Boot:** Flushes and seals `@rootfs_gen0` read-only (`ro = true`). On the target machine's first boot, `systemd-firstboot.service` interactively configures hostname, locale, keymap, timezone, and `/etc/machine-id`.
 
 ---

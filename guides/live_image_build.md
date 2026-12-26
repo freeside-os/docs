@@ -143,6 +143,6 @@ To update the Unified Kernel Image (kernel, initramfs, cmdline) on the installed
 rig utils disk update-uki
 ```
 
-This extracts the latest `linux-uki` package tarball from `build/packages/` and updates the UKI binary inside `build/disk.img`'s EFI System Partition (`::EFI/Linux/freeside.efi`).
+This extracts the latest `linux-uki` package tarball from `build/packages/` and updates the UKI binary inside `build/disk.img`'s EFI System Partition (`::/EFI/freeside/<uki_name>`).
 
 To exit QEMU, use the console shortcut: `Ctrl-A` then press `x`.
