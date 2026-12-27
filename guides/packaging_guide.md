@@ -108,6 +108,32 @@ CONFIGURE_ARGS = "--prefix=/usr --enable-shared"
 MAKE_FLAGS = "-j8"
 ```
 
+#### `[upstream]` (optional)
+Configures upstream version tracking for `fstools pkg check-updates`, `rig utils pkg check-updates`, and Wintermute Package Watch. When omitted, the checker automatically infers GitHub, PyPI, GitLab, HTTP directory index (GNU, kernel.org, `python.org/ftp`, dated PEMs), and Fedora Anitya fallback from `[[sources]]`.
+
+```toml
+[upstream]
+github = "owner/repo"          # Query GitHub releases/tags
+pypi = "package-name"          # Query PyPI JSON API
+gitlab = "gitlab.com/org/repo" # Query GitLab releases/tags
+anitya_id = 2597               # Pin a specific Anitya project ID
+anitya_project = "patch"       # Override the Anitya search name
+ignore = false                 # Skip automatic update checks when true
+```
+
+Only set the field(s) needed to disambiguate or override URL inference. Set `GITHUB_TOKEN` in the environment to authenticate GitHub API checks and avoid unauthenticated rate limits. Override the Anitya endpoint via `FSTOOLS_ANITYA_BASE_URL` if needed.
+
+#### `[security]` (optional, recommended for CVE auditing)
+Configures CVE identification and suppression for `fstools pkg sbom`, `fstools pkg audit`, `rig utils pkg audit`, and Wintermute Package Watch:
+
+```toml
+[security]
+cpe = "cpe:2.3:a:haxx:curl:*:*:*:*:*:*:*:*" # NVD CPE 2.3 (wildcard version auto-filled from [package].version)
+purl = "pkg:pypi/pyelftools"               # Explicit Package URL when not auto-inferred from [[sources]]
+ignore_cves = ["CVE-2024-1234"]            # Suppress false positives or locally patched CVEs
+skip_audit = false                         # Set true for local/meta/wrapper packages (marks status = skipped)
+```
+
 ### Automatic Environment Variables
 
 The packaging system automatically exports the following metadata variables to the build environment:

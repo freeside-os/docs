@@ -23,7 +23,7 @@ Wintermute follows a strict hexagonal architecture inside [wintermute/app/](http
    - **Session Runner & Unified Executor ([session_runner_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/session_runner_service.py), `work_unit_executor.py`, `plan_mode.py`):** Routes user turns through `orchestrator` (`neon`, `medium` thinking) for conversational Q&A, Plan Mode review, single/batched/DAG `WorkUnit` execution, in-place retries (`retry_work_unit`/`replace_work_unit`), explicit `skip_work_unit`/`cancel_work_unit`, and escalation recovery. When an unresolvable escalation needs operator input, the session pauses cleanly in `WAITING_FOR_INPUT`.
    - **Cost Controller ([cost_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/cost_service.py)):** Enforces task and daily USD budgets with pause/top-up resumption (`PAUSED_BUDGET`).
    - **Knowledge Service ([knowledge_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/knowledge_service.py)):** Provides context priming, explicit/automatic note capture, and target consolidation.
-   - **Package Watch Service ([package_watch_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/package_watch_service.py)):** Runs upstream version checks (Anitya/GitHub) and CycloneDX + `trivy` CVE scans, dispatching upgrade or CVE remediation tasks on demand or on schedule.
+   - **Package Watch Service ([package_watch_service.py](https://github.com/freeside-os/wintermute/blob/main/app/application/package_watch_service.py)):** Runs upstream version checks (`fstools pkg check-updates`) and CVE scans (`fstools pkg audit`), dispatching upgrade or CVE remediation tasks on demand or on schedule.
 3. **Outbound Adapters ([wintermute/app/adapters/outbound/](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound)):**
    - **Antigravity SDK Harness ([antigravity_harness.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/antigravity_harness.py)):** Maps role definitions to `LocalAgentConfig` (with upfront `ModelTarget` / `GeminiAPIEndpoint` / `VertexEndpoint` + `service_tier`), `LocalOpenAIAgentConfig`, or `LiteRTAgentConfig` with per-role `thinking_level`, `TemplatedSystemInstructions`, `CompactionConfig`, `RetryConfig`, `ToolOutputTruncationConfig`, `.wintermute/appdata` isolation (`app_data_dir`), deterministic tool/skill ordering, exact allowlist policies, raw build-command guards, scoped `SubagentConfig` wiring, `@hooks.pre_tool_call_decide` worktree materialization, `@hooks.post_tool_call` / `@hooks.on_tool_error` telemetry, `@hooks.on_interaction` structured selection, `sandbox_status` verification, and session continuation (`conversation_id`).
    - **Rig Tool Synthesizer ([rig_synthesizer.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/rig_synthesizer.py)):** Introspects `rig`'s MCP/command schema into typed Python `rig_*` tools scoped per role and domain (with output compaction and per-scope `build_locks`), plus `dispatch_work_unit` and `escalate_to_orchestrator`.
@@ -91,7 +91,7 @@ just wintermute sessions resume task_abc123
 just wintermute sessions rename task_abc123 "zlib Musl Fix"
 just wintermute sessions delete task_abc123
 
-# Check upstream package versions, scan CVEs with Trivy, or trigger remediation
+# Check upstream package versions, scan CVEs, or trigger remediation
 just wintermute packages check
 just wintermute packages status
 just wintermute packages upgrade zlib

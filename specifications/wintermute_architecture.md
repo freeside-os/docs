@@ -365,7 +365,7 @@ Token usage (`prompt`, `cached`, `candidate`, `thoughts`, `total`) and USD spend
 Pre-turn and post-turn checks pause sessions cleanly into `PAUSED_BUDGET` when limits are reached and move them to `PAUSED` when topped up (never jumping straight to `RUNNING`). Rates come from a live pricing catalog (`models.dev` with LiteLLM fallback) cached in SQLite with TTL expiration.
 
 ### Background Watchers
-* **Package Watch (Zero-LLM):** Periodically (default every 24h) and on demand checks upstream package versions via Anitya/GitHub and runs CycloneDX SBOM + `trivy` CVE scans. Surfaces outdated packages and CVEs in the CLI and Web UI `/packages` dashboard, and can trigger upgrade or remediation Sessions (manual by default).
+* **Package Watch (Zero-LLM):** Periodically (default every 24h) and on demand checks upstream package versions via `fstools pkg check-updates` and runs CVE scans via `fstools pkg audit`. Surfaces outdated packages and CVEs in the CLI and Web UI `/packages` dashboard, and can trigger upgrade or remediation Sessions (manual by default).
 * **PR Watch:** Periodically polls GitHub pull requests linked to Sessions (`session_pull_requests`) for failing checks, reviews, and comments. Deduplicates events per head SHA and queues follow-up jobs into `queued_followups` on the owning Session.
 
 ### Inbound Surfaces, Concurrency & Security
@@ -409,7 +409,7 @@ flowchart TD
         Rig["Rig Tool Synthesizer & Build Locks"]
         DB["SQLite (WAL + FTS5 + sqlite-vec)"]
         WT["Multi-Repo Git Worktree Manager"]
-        Ext["Pricing Catalog · GitHub PR · Anitya · Trivy · Network Egress"]
+        Ext["Pricing Catalog · GitHub PR · fstools · Network Egress"]
     end
 
     CLI --> Runner

@@ -185,10 +185,13 @@ Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace in
 
 ### Focused Toolboxes & Plumbing
 * `rig utils pkg ...` — Package authoring & inspection (`verify`, `resolve`, `info`, `list`, `create`, `check-updates`, `audit`, `checksum`, `logs`).
+  * `check-updates [PKGNAMES]... [--group GROUP] [--json] [--timeout SEC] [--workers N] [--include-prereleases] [--ignore PKG]` — Unified upstream version checker powered by `fstools` (`[upstream]` manifest overrides, GitHub, PyPI, GitLab, directory index scraping, and Anitya fallback). Wintermute's backend Package Watch calls `fstools pkg check-updates --json` directly, while LLM sessions invoke `rig utils pkg check-updates`.
+  * `audit [TARGET|--all] [--group GROUP] [--json] [--min-severity critical|high|medium|low] [--only-fixed] [--ignore PKG]` — Unified CVE and checksum audit powered by `fstools` (Grype CycloneDX SBOM scan with explicit coverage reporting). Wintermute's backend Package Watch calls `fstools pkg audit --all --json` directly, while LLM sessions invoke `rig utils pkg audit`.
+  * `list [--group GROUP] [--json]` — List packages/groups; `--json` emits manifest + built tarball inventory consumed by Wintermute.
 * `rig utils disk ...` — Target disk / USB drive tools (`inspect`, `update-uki`).
 * `rig utils registry ...` — Local signed repository generation & HTTP registry server (`generate`, `serve`, `pubkey`).
 * `rig utils workspace init` — Bootstrap workspace & clone repos from `freeside.toml`.
-* `rig git ...` — Multi-repo git (`status`, `diff`, `pull`, `tag`).
+* `rig git ...` — Multi-repo git (`status [--json]`, `diff`, `pull`, `tag`). Wintermute's `/workspace` view consumes `rig git status --json`.
 * `rig mcp` — Multiplexed async stdio MCP server.
 
 ---
@@ -221,6 +224,8 @@ Committed workspace defaults live in `freeside.toml` at the repository root. Dev
 * `notifications/cancelled` terminates the matching child subprocess (`SIGTERM`, then `SIGKILL`).
 * Tools expose `annotations.readOnlyHint`, `_meta.affected_repos`, `_meta.lock_scope`, and optional `_workspace` / `_build_root` overrides for isolated worktree execution.
 * Cross-process `fcntl.flock` locks in `build/.locks/<scope>.lock` coordinate `pkg`, `sandbox`, `live`, and `host` builds across CLI and MCP clients.
+* `build_cli_argv()` always runs subprocesses with `--non-interactive` / `RIG_NON_INTERACTIVE=1`, and transparently injects `--yes` only for commands marked `auto_yes=True` in `@tool_meta` (currently `build`, so building `base`/`builder` packages can rebuild `sandbox-root.tgz` without blocking). Commands that confirm physical block device writes (e.g. `utils disk update-uki`) keep `auto_yes=False` and remain fail-closed.
+* Commands marked `mcp_blocked=True` (currently `clean`) are always excluded from `tools/list` — even with `rig mcp --include-all` — and rejected by `build_cli_argv()`.
 
 ---
 

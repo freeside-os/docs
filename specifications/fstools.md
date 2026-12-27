@@ -48,12 +48,12 @@ fstools status --json              # Machine-readable JSON output (consumed by r
 | `fstools pkg build` | Compile and package target(s) inside the isolated `systemd-nspawn` sandbox (`--pkg`, `--group`, `--stale`, `--with-deps`, `--keep-sandbox`). |
 | `fstools pkg verify` | Validate package directory layout, manifest syntax, and dependency integrity (`--all` or single package). |
 | `fstools pkg info` | Inspect parsed metadata and dependencies for a package. |
-| `fstools pkg list` | List available package groups or packages within a group. |
+| `fstools pkg list` | List available package groups or packages within a group (`--json` emits manifests merged with built tarball metadata). |
 | `fstools pkg create` | Scaffold a new package directory (`package.manifest` + `package.justfile`). |
 | `fstools pkg convert` | Convert an Arch Linux `PKGBUILD` into Freeside manifest/justfile format. |
 | `fstools pkg checksum` | Fetch a source URL or local tarball and compute its SHA-256 checksum. |
 | `fstools pkg logs` | Extract compiler/linker error context and trailing lines from the latest build log. |
-| `fstools pkg audit` | Query the OSV batch API for known vulnerabilities across package(s). |
+| `fstools pkg audit` | Audit packages for CVEs via Grype SBOM scanning (`[security].cpe`, supported PURLs, `[security].ignore_cves`, `skip_audit`), report explicit scan coverage (`scanned`/`unscanned`/`skipped`), and detect missing checksums (`FSTOOLS_GRYPE_BIN` overrides binary path). |
 | `fstools pkg init-meta` | Seed `build/meta/packages-info.toml` from existing compiled tarballs. |
 
 ### Sandbox, Initrd & Live ISO
