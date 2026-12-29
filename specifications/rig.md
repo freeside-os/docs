@@ -66,7 +66,7 @@ flowchart TD
 * **`projects/`**:
   * `base.py`: `Project` ABC defining common repository operations (`status()`, `build()`, `clean_paths()`, `clean()`, `lint()`, `test()`, `ci()`, `has_lint()`, `has_tests()`).
   * `registry.py`: `ProjectRegistry` and `_PROFILE_MAP`, mapping `kind` strings to `Project` subclasses and resolving `lint`/`test`/`ci` targets.
-  * `git.py`: Multi-repo `setup_workspace()` (`rig utils workspace init`), `git_status()`, `git_diff()`, `git_pull()`, and `git_tag()`.
+  * `git.py`: Multi-repo `setup_workspace()` (`rig utils workspace init`), `collect_git_status()`, `git_status()`, `git_diff()`, `git_pull()`, and `git_tag()`.
   * `profiles/`: Language and repo profiles — `rust.py` (`RustProject`), `python.py` (`PythonProject`, `PythonPexProject`), `packages.py` (`PackagesProject`), `content.py` (`DocsProject`, `MetaProject`, `CustomProject`).
 * **`artifacts/`**:
   * `base.py`: `Artifact` ABC and `ensure_fstools_importable()`.
@@ -86,7 +86,7 @@ flowchart TD
   * `server.py`: Multiplexed async JSON-RPC 2.0 stdio MCP server supporting concurrent tasks, `notifications/cancelled` process termination, and `_workspace` / `_build_root` overrides.
 * **`cli/`**:
   * `app.py`: Root Click group, `CliContext`, and `cli_entry()` clean error boundary (`RIG_DEBUG=1` to re-raise tracebacks).
-  * `commands.py`: Top-level dev-loop verbs (`status`, `build`, `run`, `shell`, `clean`, `lint`, `test`, `ci`, `git`, `mcp`).
+  * `commands.py`: Top-level dev-loop verbs (`status`, `build`, `run`, `shell`, `clean`, `lint`, `test`, `ci`, `diff`, `pull`, `tag`, `mcp`).
   * `utils.py`: `rig utils` subgroups (`pkg`, `disk`, `workspace`).
 
 ---
@@ -123,7 +123,7 @@ flowchart TD
 2. **Register it** in `_PROFILE_MAP` inside `rig/src/rig/projects/registry.py` (`"go": GoProject`).
 3. **Add standalone CI detection** in `detect_single_repo()` inside `rig/src/rig/config.py` (e.g., `(target / "go.mod").is_file()` → `kind="go"`).
 4. **Declare the repo** in `freeside.toml` (`[repos.<name>]` with `kind = "go"`), and add toolchain setup (e.g., `actions/setup-go`) before `freeside-os/.github/actions/rig@main` in that repo's `ci.yml`.
-5. Everything else (`status`, `build`, `clean`, `lint`, `test`, `ci`, `git`, `mcp`) works automatically. If the new tool feeds `sandbox` or `live-iso`, also add it to `_SANDBOX_HOST_TOOLS` / `_LIVE_HOST_TOOLS` in `rig/src/rig/workspace.py`.
+5. Everything else (`status`, `build`, `clean`, `lint`, `test`, `ci`, `diff`, `pull`, `tag`, `mcp`) works automatically. If the new tool feeds `sandbox` or `live-iso`, also add it to `_SANDBOX_HOST_TOOLS` / `_LIVE_HOST_TOOLS` in `rig/src/rig/workspace.py`.
 
 ### B. Adding a New OS Artifact
 
@@ -145,7 +145,7 @@ flowchart LR
     loop --> vm["3. OS & VM Verification (rig build live-iso / rig run)"]
     vm --> agent["4. Agentic Automation (wintermute via rig mcp)"]
     agent --> ci["5. Unified CI (freeside-os/.github/actions/rig)"]
-    ci --> rel["6. Release & Maintenance (rig git tag / rig clean)"]
+    ci --> rel["6. Release & Maintenance (rig tag / rig clean)"]
 ```
 
 1. **Workspace Bootstrap:** `rig utils workspace init` clones all configured sub-repositories from `freeside.toml`, and `.mise.toml` auto-syncs `rig/.venv` and `wintermute/.venv` on directory entry.
@@ -153,14 +153,14 @@ flowchart LR
 3. **OS & VM Verification:** `rig status` inspects freshness across host tools, packages, sandbox, and Live ISO. `rig build live-iso --dry-run` previews the minimal DAG plan; `rig build live-iso` rebuilds stale host tools, affected package groups, and the ISO; `rig run` / `rig run --installed` boots QEMU, and `rig shell` opens an interactive `systemd-nspawn` sandbox shell for package debugging.
 4. **Agentic Automation (`wintermute`):** Wintermute discovers workspace capabilities dynamically via `rig mcp`, running commands concurrently with `fcntl.flock` coordination and cancellation support.
 5. **Unified CI:** Every repository's `.github/workflows/ci.yml` delegates to `freeside-os/.github/actions/rig@main`, which runs `rig ci --path .` with `::group::` markers and failure digests.
-6. **Release & Maintenance:** `rig git status`, `rig git pull`, and `rig git tag <v>` coordinate multi-repo releases; `rig clean <target> --dry-run` safely previews and reclaims build artifacts without touching `build/disk.img` unless `--include-disk` is passed.
+6. **Release & Maintenance:** `rig status`, `rig pull`, and `rig tag <v>` coordinate multi-repo releases; `rig clean <target> --dry-run` safely previews and reclaims build artifacts without touching `build/disk.img` unless `--include-disk` is passed.
 
 ---
 
 ## 5. Command Reference (Verb-First CLI)
 
 ### Core Dev Loop
-* `rig status [group]` — Freshness across host tools, packages, sandbox, and Live ISO (`-v`, `--json`).
+* `rig status [group] [--group GROUP] [--repo REPO] [--repos-only]` — Unified freshness across host tools, packages, sandbox, Live ISO, and git repositories (`-v`, `--json`). Wintermute's `/workspace` view consumes `rig status --repos-only --json`.
 * `rig build [target] [--dry-run] [--skip-live-iso]` — Build any target (compiles artifacts only; use `rig test` / `rig ci` for tests; captured output by default, pass `-v/--verbose` to stream, or `--dry-run` to preview the minimal DAG rebuild plan):
   * `all` (default) — full pipeline up through Live ISO
   * `tools` — all host tools (`straylight`, `fstools`, `installer`)
@@ -181,7 +181,12 @@ flowchart LR
 * `rig test [repo]` — Run tests for all repos by default, or pass a repo name / `--path <dir>`.
 * `rig ci [repo]` — Full lint + test across all repos by default, or pass a repo name / `--path <dir>`.
 
-Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace init`, `git pull`) render a Rich live progress footer, per-step status checklist, and a 1-line total on interactive TTYs (`-v/--verbose` adds a summary table after scrolled output), and emit plain ANSI-free output (with `::group::` / `::endgroup::` markers on GitHub Actions) in non-TTY/CI/MCP environments. Failed steps write full logs under `build/logs/rig/` and print a failure digest at the bottom.
+Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace init`, `pull`, `tag`) render a Rich live progress footer, per-step status checklist, and a 1-line total on interactive TTYs (`-v/--verbose` adds a summary table after scrolled output), and emit plain ANSI-free output (with `::group::` / `::endgroup::` markers on GitHub Actions) in non-TTY/CI/MCP environments. Failed steps write full logs under `build/logs/rig/` and print a failure digest at the bottom.
+
+### Multi-Repo Operations
+* `rig diff [repo] [--no-pager]` — Show git diff across workspace and configured repos, or a single repo.
+* `rig pull [repo] [-v/--verbose]` — Fast-forward pull across workspace and configured repos, or a single repo.
+* `rig tag <tag> [repo]` — Create and push a git tag across all clean repos, or a single repo.
 
 ### Focused Toolboxes & Plumbing
 * `rig utils pkg ...` — Package authoring & inspection (`verify`, `resolve`, `info`, `list`, `create`, `check-updates`, `audit`, `checksum`, `logs`).
@@ -191,7 +196,6 @@ Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace in
 * `rig utils disk ...` — Target disk / USB drive tools (`inspect`, `update-uki`).
 * `rig utils registry ...` — Local signed repository generation & HTTP registry server (`generate`, `serve`, `pubkey`).
 * `rig utils workspace init` — Bootstrap workspace & clone repos from `freeside.toml`.
-* `rig git ...` — Multi-repo git (`status [repo] [--json]`, `diff [repo] [--no-pager]`, `pull [repo]`, `tag <tag> [repo]`). Wintermute's `/workspace` view consumes `rig git status --json`.
 * `rig mcp` — Multiplexed async stdio MCP server.
 
 ---
