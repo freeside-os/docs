@@ -9,7 +9,7 @@ description: Package lifecycle, dependency resolution, and Straylight CLI/daemon
 # Freeside OS: Package Management & Deployment Specification
 
 > [!NOTE]
-> **Implementation Status:** `straylight` and `straylightd` implement socket-activated Varlink IPC (`/run/straylightd.sock`), Polkit + `SO_PEERCRED` authorization, 3-way Merkle tree synchronization over HTTP(S), single-pass Pacman-style package extraction/removal (`/usr/lib/freeside/db/<pkg>.files`), Btrfs `@rootfs_*` generation management, WAL crash recovery (`straylight-recover.service`), `status` / `add` / `remove` / `sync` / `gen {list, diff, rollback, pin, unpin, remove, prune}`, and `pkg build` / `pkg install`.
+> **Implementation Status:** `straylight` and `straylightd` implement socket-activated Varlink IPC (`/run/straylightd.sock`), Polkit + `SO_PEERCRED` authorization, 3-way Merkle tree synchronization over HTTP(S), single-pass Pacman-style package extraction/removal (`/usr/lib/freeside/db/<pkg>.files`, v2 ledger format `# package-db version: 2`), Btrfs `@rootfs_*` generation management, WAL crash recovery (`straylight-recover.service`), `status` / `add` / `remove` / `sync` / `restore [--check]` / `gen {list, diff, rollback, pin, unpin, remove, prune}`, and `pkg build` / `pkg install`.
 >
 > **Post-Launch Roadmap:** `casync` chunking (`.caidx`), `versions` history lookup, `diff` / `reset` overlay commands, and the automated Wintermute curator loop are deferred to post-launch.
 
@@ -67,7 +67,7 @@ On every accepted connection, `straylightd` captures peer `(pid, uid, gid)` via 
 
 | Command | Execution Domain | Description |
 | :--- | :--- | :--- |
-| **`status [--refresh] [--json]`** | `straylightd` (`Status`) | Displays active/pending generations, last repo check, pending package/profile changes, and drift (`--refresh` checks upstream metadata first; `straylight-check.timer` runs this every 6 hours). |
+| **`status [--refresh] [--json]`** | `straylightd` (`Status`) | Displays active/pending generations, last repo check, pending package/profile changes, and drift (`--refresh` forces an upstream metadata check; status also implicitly refreshes when the last successful check is more than 12 hours old or missing; `straylight-check.timer` runs this every 6 hours). |
 | **`add <pkg...>`** | `straylightd` (`AddPackages`) | Adds package(s) to `/etc/freeside/packages.toml` without mutating Btrfs. |
 | **`remove <pkg...>`** | `straylightd` (`RemovePackages`) | Removes package(s) from `/etc/freeside/packages.toml` (including `[packages.local]` overrides). |
 | **`sync [-n \| --dry-run]`** | `straylightd` (`Sync`) | Reconciles desired state, installed state, and target repo tree; creates next `@rootfs_*` generation, caches `trees/<hash>.toml` under `/var/cache/straylight/trees/`, and updates `/var/lib/freeside/repo-state.toml` (`-n` is unauthenticated and makes no Btrfs/boot/config changes while still recording the repo observation and caching the tree manifest). |
@@ -96,7 +96,7 @@ On every accepted connection, `straylightd` captures peer `(pid, uid, gid)` via 
 * **Desired State (`/etc/freeside/packages.toml` — OverlayFS upperdir):** User-owned intent (`profile`, optional `branch`/`tree` pin, optional `repo` override, additive `apps`). `straylight sync` **never mutates** this file.
 * **Repositories (`/etc/freeside/repos.toml` — OverlayFS lowerdir `/usr/share/freeside/etc/freeside/repos.toml`):** `[repos.<name>]` definitions (`branch`, `src_url`, `bin_url`, `binary_only`), seeded with OS defaults and writable in `/etc` for local overrides.
 * **Actual Generation State (`/usr/lib/freeside/state.toml`):** Written by `straylightd` inside the new generation before sealing `ro = true`. Rolling back a Btrfs generation automatically rolls back `state.toml` to match.
-* **File Ownership Ledger (`/usr/lib/freeside/db/<pkg>.files`):** Pacman-style newline-delimited list of every path owned by `<pkg>` (regular files, symlinks, hardlinks), stored inside the generation itself.
+* **File Ownership Ledger (`/usr/lib/freeside/db/<pkg>.files`):** Versioned v2 ledger (`# package-db version: 2`, 7-column TSV recording entry type `d`/`f`/`l`/`h`, mode, uid, gid, size, digest, and relative path, with backward-compatible v1 bare-path reading) stored inside the generation itself and used by `straylight restore [--check]` to verify or restore package-owned files (caching check results in `/var/cache/straylight/restore-check.toml` by tree hash, generation, and timestamp; `--check` always runs a full check and refreshes the cache).
 
 ### 2.2 Single-Pass Extraction & Removal Engine
 
@@ -109,7 +109,7 @@ Replaces multi-scan extraction with a single linear stream per `.tar.gz` (`apply
    * **Regular files:** Compares size, mode, uid, gid, and SHA256 against the destination; skips identical files, or streams/verifies SHA256 + byte count atomically (`create_unique_temp_file` + `sync_all` + `rename`) and applies `lchown` before `chmod` (preserving `S_ISUID`/`S_ISGID`).
    * **Symlinks:** Skips if `readlink` already matches; otherwise replaces atomically (never `remove_dir_all` on non-empty dirs).
    * **Hardlinks:** Deferred until regular files are in place, then linked if `(dev, ino)` differs.
-3. **Upgrade Cleanup, DB Registration & Declarative Triggers:** Diffs the previous `<pkg>.files` ledger to delete retired files not shared with other packages, writes `/usr/lib/freeside/db/<pkg>.files` atomically, and runs matching Phase A `/usr/lib/freeside/triggers/*.toml` specs once inside `@rootfs.next` via `chroot` + `env_clear()` before sealing `ro = true`.
+3. **Upgrade Cleanup, DB Registration & Declarative Triggers:** Diffs the previous `<pkg>.files` ledger (supporting both v2 TSV and legacy v1 bare-path entries) to delete retired files not shared with other packages, writes `/usr/lib/freeside/db/<pkg>.files` atomically in v2 ledger format (`# package-db version: 2`), and runs matching Phase A `/usr/lib/freeside/triggers/*.toml` specs once inside `@rootfs.next` via `chroot` + `env_clear()` before sealing `ro = true`.
 4. **Clean Removal (`remove_package`):** Loads all other installed packages' `db/*.files` into a `HashSet`, unlinks only paths exclusive to the removed package, deletes `<pkg>.files`, and prunes empty parent directories upward (stopping before protected system directories).
 
 ---

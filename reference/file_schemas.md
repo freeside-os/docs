@@ -246,17 +246,33 @@ staged_uki = "uki-7.1.3.efi"             # optional string: newly staged UKI fil
 
 ## 9. Package File Ownership Database (`/usr/lib/freeside/db/<pkg>.files` & `<pkg>.manifest`)
 
-Pacman-style newline-delimited list of all relative paths (regular files, symlinks, and hardlinks, with `/etc/...` relocated to `usr/share/freeside/etc/...`) owned by `<pkg>` inside a generation. Alongside `<pkg>.files`, `apply_package_tarball` also persists the package's `meta/package.manifest` at `/usr/lib/freeside/db/<pkg>.manifest` (and `remove_package` cleans up both files) so offline and cross-generation queries (`list`, `show`) always have full descriptions, groups, and dependency metadata.
+Versioned ledger of all relative paths (directories, regular files, symlinks, and hardlinks, with `/etc/...` relocated to `usr/share/freeside/etc/...`) owned by `<pkg>` inside a generation. Alongside `<pkg>.files`, `apply_package_tarball` also persists the package's `meta/package.manifest` at `/usr/lib/freeside/db/<pkg>.manifest` (and `remove_package` cleans up both files) so offline and cross-generation queries (`list`, `show`) always have full descriptions, groups, and dependency metadata.
+
+### v2 Ledger Format (`# package-db version: 2`)
+
+New writes emit a `# package-db version: 2` header followed by 7-column tab-separated (`TSV`) records:
+
+`<type>\t<mode>\t<uid>\t<gid>\t<size>\t<digest>\t<path>`
+
+* **`type`:** `d` (directory), `f` (regular file), `l` (symlink), or `h` (hardlink).
+* **`mode`:** Octal UNIX permissions (e.g. `0755`, `0644`, `0777`).
+* **`uid` / `gid`:** Numeric owner user and group IDs.
+* **`size`:** Byte size for regular files (`0` for non-regular entries).
+* **`digest`:** SHA-256 hex digest for regular files (`-` for directories, symlinks, and hardlinks).
+* **`path`:** Generation-relative path without a leading slash.
 
 ```text
-usr/bin/straylight
-usr/share/freeside/etc/freeside/repos.toml
-usr/lib/systemd/system/sockets.target.wants/straylightd.socket
-usr/lib/systemd/system/straylightd.service
-usr/lib/systemd/system/straylightd.socket
-usr/libexec/straylightd
-usr/share/polkit-1/actions/org.freeside.straylight.policy
+# package-db version: 2
+d	0755	0	0	0	-	usr/share/freeside/etc/freeside
+f	0755	0	0	2097152	<sha256_hex>	usr/bin/straylight
+f	0644	0	0	512	<sha256_hex>	usr/share/freeside/etc/freeside/repos.toml
+l	0777	0	0	0	-	usr/lib/systemd/system/sockets.target.wants/straylightd.socket
+h	0755	0	0	0	-	usr/bin/straylight-cli
 ```
+
+### v1 Backward Compatibility
+
+During the transition from v1 to v2, readers (`apply_package_tarball`, `remove_package`, `show`, `restore`) remain backward-compatible with legacy v1 `<pkg>.files` ledgers: if the `# package-db version: 2` header is absent, each non-empty line is parsed as a bare relative path (`usr/bin/straylight`). New package installations and upgrades always write the v2 format.
 
 ---
 

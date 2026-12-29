@@ -191,7 +191,7 @@ Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace in
 * `rig utils disk ...` — Target disk / USB drive tools (`inspect`, `update-uki`).
 * `rig utils registry ...` — Local signed repository generation & HTTP registry server (`generate`, `serve`, `pubkey`).
 * `rig utils workspace init` — Bootstrap workspace & clone repos from `freeside.toml`.
-* `rig git ...` — Multi-repo git (`status [--json]`, `diff`, `pull`, `tag`). Wintermute's `/workspace` view consumes `rig git status --json`.
+* `rig git ...` — Multi-repo git (`status [repo] [--json]`, `diff [repo] [--no-pager]`, `pull [repo]`, `tag <tag> [repo]`). Wintermute's `/workspace` view consumes `rig git status --json`.
 * `rig mcp` — Multiplexed async stdio MCP server.
 
 ---
