@@ -66,7 +66,7 @@ Freeside OS bootstrapping is a two-stage process:
     ```
 
 3.  **Stage 1: Pure Sandbox Recompilation & Assembly**
-    Once the `base` and `builder` package groups are compiled inside the isolated Freeside sandbox (`rig build --pkg-group base` and `rig build --pkg-group builder`), assemble the pure `build/sandbox-root.tgz` archive using `rig`:
+    Once the `base` and `builder` package groups are compiled inside the isolated Freeside sandbox (`rig build --group base` and `rig build --group builder`), assemble the pure `build/sandbox-root.tgz` archive using `rig`:
     ```bash
     rig build sandbox
     ```

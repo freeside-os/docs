@@ -169,7 +169,7 @@ flowchart LR
   * `live-iso` (alias `live`) — Live ISO (`build/freeside-live.iso`)
   * `stale` — all stale OS packages
   * `--pkg <name>` — single OS package inside sandbox
-  * `--pkg-group <group>` — all OS packages in a group (e.g. `base`, `system`, `extra`)
+  * `--group <group>` — all OS packages in a group (e.g. `base`, `system`, `extra`)
   * `--dependents <pkg>` — reverse dependents of a package
   * `--skip-live-iso` — rebuild all stale upstream artifacts (host tools, sandbox, packages) without assembling the Live ISO
 * `rig run [--installed] [--disk PATH] [--memory SIZE]` — Ensure Live ISO is fresh and boot QEMU (`--installed` boots the target disk directly).

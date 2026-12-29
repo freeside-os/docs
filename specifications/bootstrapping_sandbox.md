@@ -108,7 +108,7 @@ To eliminate Alpine Linux host library dependencies and achieve a 100% pure Free
 The bootstrap process (`just bootstrap::build-sandbox`) builds packages inside the Alpine container. Because Alpine's host compilers are used, some tools (like `clang`, `sed`, `grep`, `gawk`, and `diffutils`) link against Alpine system libraries (e.g., `libstdc++.so.6` or `libpcre2-8.so.0`). To ensure these tools can run inside the initial sandbox, these helper libraries are exported to the initial `sandbox-root-bootstrap.tgz` (which is compiled into `build/bootstrap/sandbox-root.tgz` and manually promoted to `build/sandbox-root.tgz`).
 
 ### Stage 1: Sandbox Recompilation (99% Pure)
-When `straylight` rebuilds all `base` and `builder` packages (`rig build --pkg-group base` and `rig build --pkg-group builder`) inside the isolated sandbox and `rig build sandbox` (`build/fstools sandbox build`) assembles the rootfs:
+When `straylight` rebuilds all `base` and `builder` packages (`rig build --group base` and `rig build --group builder`) inside the isolated sandbox and `rig build sandbox` (`build/fstools sandbox build`) assembles the rootfs:
 1. Custom packages like `sed`, `grep`, `diffutils`, and `gawk` are compiled using Freeside’s own toolchain with NLS disabled.
 2. The newly compiled packages link only against Freeside's native libraries (such as LLVM's C++ library `libc++.so` instead of GNU's `libstdc++.so.6`).
 3. The resulting packages are packaged into `build/sandbox-root.tgz`.

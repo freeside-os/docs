@@ -79,9 +79,9 @@ just bootstrap::build-sandbox
 ### Step 2: Compile Package Groups
 Compile the `base`, `system`, and `linux` package groups to populate the local tarball cache (`build/packages/`):
 ```bash
-rig build --pkg-group base
-rig build --pkg-group system
-rig build --pkg-group linux
+rig build --group base
+rig build --group system
+rig build --group linux
 ```
 
 ### Step 3: Build the Live ISO
