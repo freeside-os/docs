@@ -79,8 +79,8 @@ flowchart LR
 
 ### 3. Rust Adapters & `repo_publish` Refactor (`straylight`)
 
-#### 3.1 In-Memory Overlay Refactor (`straylight/src/repo_publish.rs`)
-Before wiring `GcsStorage`, add an in-memory overlay entry point taking `(RepoTreeManifest, BTreeMap<String, RepoPackage>)` so `publish_overlay_branch_locked` and `handle_promote` compute `trees/<hash>.toml` without relying on local filesystem paths (`StorageBackend::root_dir` / `file_path_for_read`) or re-downloading blobs from GCS.
+#### 3.1 In-Memory Overlay Refactor (`straylight/src/repository/publish.rs`) *(Implemented)*
+`build_overlay_tree_manifest` in `straylight/src/repository/publish.rs` computes `trees/<hash>.toml` in memory from `(RepoTreeManifest, packages_dir, profiles_path, BTreeMap<String, RepoPackage>)`, and `StorageBackend` in `straylight/src/repository/registry/storage.rs` exposes pure object operations without `root_dir()` or `file_path_for_read()`, so `publish_overlay_branch_locked` and `handle_promote` work without local filesystem path assumptions or re-downloading blobs from GCS.
 
 #### 3.2 `GcsStorage` (`StorageBackend` Implementation)
 Implement a thin direct GCS JSON API v1 client (no heavy GCP SDK crate, keeping `straylight-registry` small and `musl`-compatible):
@@ -98,7 +98,7 @@ Implement a thin direct GCS JSON API v1 client (no heavy GCP SDK crate, keeping 
 - Supports optional read-only GitHub token (from Secret Manager) to avoid unauthenticated rate limits.
 
 #### 3.4 Signed `head.toml` Verification in `straylight pkg upload`
-When `--base-tree` is omitted in `straylight/src/upload.rs`, verify `branches/main/head.toml.sig` via `RepoClient` (rather than fetching unsigned `head.toml`) before populating the advisory `base_tree` field.
+When `--base-tree` is omitted in `straylight/src/repository/upload.rs`, verify `branches/main/head.toml.sig` via `RepoClient` (rather than fetching unsigned `head.toml`) before populating the advisory `base_tree` field.
 
 ### 4. Release Signing Key Custody
 
@@ -135,7 +135,7 @@ Provision all GCP resources via a reproducible OpenTofu module (e.g., `infra/gcp
 
 | Phase | Repository | Deliverables |
 | :--- | :--- | :--- |
-| **1. `repo_publish` Refactor & `--role`** | `straylight` | Add in-memory overlay entry point in `repo_publish.rs`; add `--role public\|admin\|all` to `straylight-registry serve`; verify `head.toml.sig` in `upload.rs` when `--base-tree` is omitted. |
+| **1. `publish` Refactor & `--role`** | `straylight` | In-memory overlay entry point + clean `StorageBackend` *(done)*; add `--role public\|admin\|all` to `straylight-registry serve`; verify `head.toml.sig` in `repository/upload.rs` when `--base-tree` is omitted. |
 | **2. `GcsStorage` & `GitHubApiPrVerifier`** | `straylight` | Implement thin GCS REST JSON client (metadata token cache, `ifGenerationMatch` CAS, `Cache-Control`, IAM `signBlob` V4 signed PUTs) and `GitHubApiPrVerifier` with mock-server unit tests. |
 | **3. OpenTofu IaC & Container Image** | `infra` / `straylight` | Author OpenTofu module for bucket, lifecycle, Secret Manager, split Cloud Run services, WIF/OIDC, and Cloud Scheduler; add minimal `distroless`/`scratch` container build for `straylight-registry`. |
 | **4. GitHub Actions & Cutover** | `packages`, `docs` | Add `.github/authorized_builders`, `promote-main.yml`, and `cleanup-pr.yml` to `freeside-os/packages`; seed `branches/main` in GCS; run E2E `straylight pkg upload` → PR test → merge → `straylight sync` verification. |

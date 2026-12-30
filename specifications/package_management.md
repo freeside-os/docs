@@ -17,10 +17,11 @@ description: Package lifecycle, dependency resolution, and Straylight CLI/daemon
 
 ## 1. Straylight CLI & Daemon Architecture
 
-Freeside splits package management and system mutations across two components:
+Freeside splits package management, system mutations, and repository hosting across three binaries sharing the `straylight` library (`foundation`, `package`, `generation`, `repository`, `builder`, `adapters`):
 
-1. **User-Space CLI (`straylight`):** Thin client built with `clap`, `console`, and `indicatif`. Handles local developer commands (`straylight pkg build`, `straylight pkg install`) and forwards all system-level operations over Varlink to `straylightd`.
-2. **Privileged System Daemon (`straylightd`):** Socket-activated via systemd (`straylightd.socket` → `/run/straylightd.sock`). Owns desired/actual state reconciliation, Btrfs generation snapshots, UKI staging, and crash recovery.
+1. **User-Space CLI (`straylight`):** Thin client built with `clap`, `console`, and `indicatif`. Handles local developer commands (`straylight pkg build`, `straylight pkg install`, `straylight pkg upload`) and forwards all system-level operations over Varlink to `straylightd`.
+2. **Privileged System Daemon (`straylightd`):** Socket-activated via systemd (`straylightd.socket` → `/run/straylightd.sock`) with a declarative Varlink router (`adapters/varlink/router.rs`). Owns desired/actual state reconciliation, Btrfs generation snapshots, UKI staging, and crash recovery.
+3. **Repository Registry (`straylight-registry`):** Manages Ed25519 signing keys, generates signed `trees/<hash>.toml` and `branches/<branch>/head.toml` manifests, verifies builder SSH attestations, and serves the PR upload/promotion/GC HTTP API (`tiny_http`).
 
 ### 1.1 Socket-Activated Execution Model
 
@@ -42,6 +43,7 @@ To minimize resident memory footprint, `straylightd` is activated on demand:
 | `AddPackages(packages)` | `manage-packages` | Appends package(s) to `[packages].apps` in `/etc/freeside/packages.toml`. |
 | `RemovePackages(packages)` | `manage-packages` | Removes package(s) from `[packages].apps` and `[packages.local]` in `/etc/freeside/packages.toml`. |
 | `Sync(dry_run, add_packages, remove_packages)` | `sync` *(read-only when `dry_run`)* | Performs 3-way Merkle reconciliation, streams `ProgressEvent`s, and commits `@rootfs_<gen>_<hash>`. |
+| `Restore(check)` | `sync` *(read-only when `check`)* | Verifies installed package file ledgers against the active rootfs (with cached check support) and repairs drifted packages into a new generation. |
 | `Prune(keep, recover_only, dry_run, older_than_secs, clean_cache)` | `prune` *(read-only when `dry_run`)* | Cleans interrupted staging artifacts/WAL, orphans, old unpinned `@rootfs_*` generations + ESP entries/UKIs, and optionally unreferenced cached tarballs. |
 | `ListGenerations()` | No | Lists all `@rootfs_*` generations with total & exclusive Btrfs sizes, dates, profiles, kernels, cache usage, and orphan report. |
 | `DiffGenerations(from, to)` | No | Diffs packages, profile, branch, and tree between two generations (defaults `to` to the running generation). |
@@ -70,7 +72,8 @@ On every accepted connection, `straylightd` captures peer `(pid, uid, gid)` via 
 | **`status [--refresh] [--json]`** | `straylightd` (`Status`) | Displays active/pending generations, last repo check, pending package/profile changes, and drift (`--refresh` forces an upstream metadata check; status also implicitly refreshes when the last successful check is more than 12 hours old or missing; `straylight-check.timer` runs this every 6 hours). |
 | **`add <pkg...>`** | `straylightd` (`AddPackages`) | Adds package(s) to `/etc/freeside/packages.toml` without mutating Btrfs. |
 | **`remove <pkg...>`** | `straylightd` (`RemovePackages`) | Removes package(s) from `/etc/freeside/packages.toml` (including `[packages.local]` overrides). |
-| **`sync [-n \| --dry-run]`** | `straylightd` (`Sync`) | Reconciles desired state, installed state, and target repo tree; creates next `@rootfs_*` generation, caches `trees/<hash>.toml` under `/var/cache/straylight/trees/`, and updates `/var/lib/freeside/repo-state.toml` (`-n` is unauthenticated and makes no Btrfs/boot/config changes while still recording the repo observation and caching the tree manifest). |
+| **`sync [-n \| --dry-run]`** | `straylightd` (`Sync`) | Reconciles desired state, installed state, and target repo tree (expanding transitive dependencies for `apps`); creates next `@rootfs_*` generation, caches `trees/<hash>.toml` under `/var/cache/straylight/trees/`, and updates `/var/lib/freeside/repo-state.toml` (`-n` is unauthenticated and makes no Btrfs/boot/config changes while still recording the repo observation and caching the tree manifest). |
+| **`restore [--check]`** | `straylightd` (`Restore`) | Verifies installed package integrity against `/usr/lib/freeside/db/<pkg>.files` (and repairs drifted packages into a new generation unless `--check` is passed). |
 | **`search <query...> [--group G] [--refresh \| --offline] [--json]`** | `straylightd` (`SearchPackages`) | Searches available packages in the repository tree (15-minute TTL cache with offline fallback). |
 | **`list [--explicit \| --local \| --upgradable] [--gen GEN] [--refresh \| --offline] [--json]`** (`ls`) | `straylightd` (`ListPackages`) | Lists installed packages (offline by default; `--upgradable` checks the repository tree). |
 | **`show <pkg> [-f \| --files] [--gen GEN] [--refresh \| --offline] [--json]`** (`info`) | `straylightd` (`ShowPackage`) | Shows detailed metadata, dependencies, reverse dependencies, profiles, and optionally owned files for an installed or available package. |
@@ -123,11 +126,13 @@ Replaces multi-scan extraction with a single linear stream per `.tar.gz` (`apply
 2. **Installed State:** `/usr/lib/freeside/state.toml` (`branch`, `tree` Merkle root, `profile`, `desired_apps`, `local_overrides`, `{pkg: {version, sha256}}`).
 3. **Target Repo Tree:** Ed25519-signed `branches/<branch>/head.toml` (domain `"freeside-head-v1\n"`, `tree_sha256`) → Ed25519-signed `trees/<target_tree_hash>.toml` (domain `"freeside-tree-v1\n"`, verified Merkle root, `size`-capped `{version, tarball, sha256, size}` leaves pointing to `objects/tgz/<sha256>.tar.gz`). Trusted public keys are scoped per repository in `/usr/lib/freeside/keys/<repo>/*.pub` and `/etc/freeside/keys/<repo>/*.pub`.
 
-### 3.2 Atomic Btrfs Generation Lifecycle
+### 3.2 Atomic Btrfs Generation Lifecycle (Plan-then-Execute)
+
+`generation/planner.rs` computes pure, zero-I/O `SyncPlan` / `PrunePlan` structures before any disk mutation occurs (ensuring `--dry-run` and live execution share a single source of truth), and both `sync` and `restore` execute through a shared `GenerationTransaction`:
 
 1. **Lock & Preflight:** Acquires non-blocking `flock` on `0600` `/run/straylight/sync.lock` (inside `0700` `/run/straylight/`), runs interrupted-transaction recovery, and checks free disk space via `statvfs`.
 2. **Download & Verify First:** Downloads and SHA256/size-verifies all required `.tar.gz` tarballs into `/var/cache/straylight/packages/` (`*.straylight_tmp` + `fsync` + `rename`) *before* creating any Btrfs snapshot.
-3. **Stage Snapshot:** Mounts `subvolid=5,nosuid,nodev` at `0700` `/run/straylight/pool` via an RAII `BtrfsPoolGuard`, records `state = "staging"` in `/var/lib/freeside/sync-state.toml`, snapshots the current default generation → `@rootfs.next`, and sets `ro = false`.
+3. **Stage Snapshot:** Mounts `subvolid=5,nosuid,nodev` at a per-session unique `0700` `/run/straylight/pool-<pid>-<seq>` directory via an RAII `BtrfsPoolGuard` (preventing concurrent read/write mount collisions), records `state = "staging"` in `/var/lib/freeside/sync-state.toml`, snapshots the current default generation → `@rootfs.next`, and sets `ro = false`.
 4. **Mutate, Trigger & Seal:** Applies removals, single-pass installs/updates, runs matching `/usr/lib/freeside/triggers/*.toml`, writes `@rootfs.next/usr/lib/freeside/state.toml`, seals `@rootfs.next` `ro = true`, renames to `@rootfs_<gen>_<short_hash>`, and runs `btrfs filesystem sync`.
 5. **Deduplicated UKI & Type #1 Entry Commit ([FLIP-0002](../flips/FLIP-0002-secure-boot-generation-rollback.md) Phase 1):** Stages `@rootfs.next/usr/lib/kernel/uki-<kver>.efi` to `/boot/EFI/freeside/uki-<kver>.efi` (only if not already present, with `/boot` free-space preflight), updates `sync-state.toml` to `state = "committing"`, runs `btrfs subvolume set-default`, writes `/boot/loader/entries/freeside-<gen>-<short_hash>.conf` (`options <base_cmdline> rootflags=subvol=@rootfs_<gen>_<short_hash>`, since `systemd-stub` replaces `.cmdline` when `options` is set with Secure Boot disabled), and deletes `sync-state.toml`.
 

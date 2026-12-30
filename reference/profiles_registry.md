@@ -30,7 +30,7 @@ flowchart TD
 
 ## 2. Release Repository Generation (`straylight-registry generate`)
 
-During release metadata generation (`straylight/src/repo_publish.rs`):
+During release metadata generation (`straylight/src/repository/publish.rs`):
 1. Parses `system/profiles.toml`.
 2. Resolves inheritance chains (`core` → `server` → `dev`) with cycle detection, expanding package `groups` + explicit `packages` + transitive **runtime** dependencies (never build-only dependencies).
 3. Indexes compiled `.tar.gz` packages into content-addressed `objects/tgz/<sha256>.tar.gz` (or overlays `--add-tarball` onto `--base-tree`) and computes a deterministic Merkle root (`<tree_hash>`).
