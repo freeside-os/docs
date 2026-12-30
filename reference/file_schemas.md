@@ -108,15 +108,26 @@ bin_url = "https://repo.freeside.os"
 
 ---
 
-## 3c. Daemon Configuration (`/etc/freeside/straylightd.toml`)
+## 3c. Straylight Configuration (`/etc/freeside/straylight.toml`)
 
-Optional runtime configuration for `straylightd` under `/etc/freeside/straylightd.toml`. All fields are optional and fall back to the defaults shown below.
+Unified configuration for `straylight` and `straylightd` under `/etc/freeside/straylight.toml` (seeded with defaults from `/usr/share/freeside/etc/freeside/straylight.toml` via OverlayFS). All fields are optional and fall back to the defaults shown below.
 
 ```toml
 [prune]
 keep = 2                                 # integer: inactive, unpinned rollback generations to retain on prune
 auto_prune = false                       # bool: automatically run prune after `straylight sync` commits
 clean_cache = false                      # bool: also prune unreferenced cached tarballs & tree manifests during auto-prune
+
+[sandbox]
+mode = "tarball"                         # string: "tarball" (extract sandbox-root.tgz) | "packages" (assemble directly from base+builder tarballs)
+fetch_missing = false                    # bool: in "packages" mode, pull missing base/builder tarballs from remote repo into cache
+# repo_url = "https://repo.freeside.os"  # optional: overrides /etc/freeside/repos.toml [repos.default].bin_url when fetch_missing = true
+# branch = "main"                        # optional: repository branch to pull missing sandbox packages from
+# cache_dir = "/var/cache/straylight/packages" # optional: package cache directory for fetched tarballs
+# public_key = "<hex>"                   # optional: hex Ed25519 public key for manifest verification
+# keys_dir = "/usr/lib/freeside/keys/default"  # optional: directory of trusted *.pub Ed25519 keys
+# allow_unsigned = false                 # optional: allow unsigned remote manifests (dev/testing only)
+# allow_insecure_http = false            # optional: allow non-HTTPS remote URLs (dev/testing only)
 ```
 
 ---

@@ -204,6 +204,7 @@ Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace in
 
 Committed workspace defaults live in `freeside.toml` at the repository root. Developers may override any setting locally via a gitignored `freeside.local.toml` (deep-merged on load).
 
+* `[sandbox]`: Configures compiler sandbox assembly (`mode = "tarball" | "packages"`, default `"tarball"`; `fetch_missing = false`; optional `repo_url`, `branch`, `cache_dir`, `public_key`, `keys_dir`, `allow_unsigned`, `allow_insecure_http`). Forwarded explicitly to `straylight pkg build` so workspace builds have a single source of truth without duplicating config. In `"packages"` mode, `rig` omits `sandbox-root.tgz` assembly from build plans and tracks readiness from `base`/`builder` packages directly.
 * `[repos.<name>]`: Declares `kind` (`rust`, `python-pex`, `python`, `packages`, `docs`, `meta`, `custom`), optional `binaries`, and optional `package_sync` (`mode = "binary"` or `"source-tarball"`).
 * `[live]`, `[live.qemu]`, `[live.qemu.network]`: Configures `iso`, `disk` (raw file or physical block device with `lsblk` mount guards and clean protection), `disk_size`, `memory`, `cpus`, `ovmf`, `accel`, `display`, `extra_args`, and networking (`user` + `hostfwd`, `bridge`, `none`).
 
