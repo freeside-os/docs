@@ -108,6 +108,19 @@ bin_url = "https://repo.freeside.os"
 
 ---
 
+## 3c. Daemon Configuration (`/etc/freeside/straylightd.toml`)
+
+Optional runtime configuration for `straylightd` under `/etc/freeside/straylightd.toml`. All fields are optional and fall back to the defaults shown below.
+
+```toml
+[prune]
+keep = 2                                 # integer: inactive, unpinned rollback generations to retain on prune
+auto_prune = false                       # bool: automatically run prune after `straylight sync` commits
+clean_cache = false                      # bool: also prune unreferenced cached tarballs & tree manifests during auto-prune
+```
+
+---
+
 ## 4. Host Actual State Ledger (`/usr/lib/freeside/state.toml`)
 
 Generated automatically by `straylightd` inside each `@rootfs_<gen>_<hash>` generation before sealing `ro = true`. Because it lives inside `/usr`, rolling back a Btrfs generation automatically rolls back the active state ledger.
