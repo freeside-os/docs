@@ -18,8 +18,9 @@ If you want to explore Freeside right now from source (booting in QEMU or dogfoo
 
 1. **Set up the workspace:** Follow the [Local Development](../guides/local_development.md) guide to initialize the workspace with `rig`.
 2. **Build & boot the Live ISO:** Follow [Building Live Images](../guides/live_image_build.md) to assemble the Stage 1 Live ISO and launch it in QEMU via `rig run`.
-3. **Understand system updates & rollbacks:** Read the [Package Management](../specifications/package_management.md) specification for the `straylight sync` and `straylight gen` (`list`, `diff`, `rollback`, `pin`, `prune`) workflows.
+3. **Understand system updates & rollbacks:** Read the [Package Management](../specifications/package_management.md) specification for the `straylight sync` and `straylight gen` (`list`, `diff`, `rollback`, `pin`, `unpin`, `name`, `remove`, `prune`) workflows.
 4. **Explore target profiles:** Check the [Profiles Registry](../reference/profiles_registry.md) (`core`, `server`, `dev`).
+5. **Check current caveats:** Review [Known Limitations & Missing Functionality](../reference/known_limitations.md) for current installer, TPM2/Secure Boot, Wi-Fi/firmware, and packaging gaps before installing on real hardware.
 
 ## Planned User Documentation
 

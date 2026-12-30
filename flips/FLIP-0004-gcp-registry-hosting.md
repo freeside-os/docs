@@ -29,7 +29,7 @@ Specify the production Google Cloud Platform (GCP) hosting, storage, authenticat
 
 - **Cloud Run 32 MiB request body cap:** Large packages (`linux`, `llvm`, `rust`, `gcc`) regularly exceed 32 MiB and cannot be uploaded through Cloud Run HTTP/1 handlers. Direct GCS V4 Signed PUT URLs (`init → PUT → commit`) bypass Cloud Run completely.
 - **Public vs. Admin authentication boundary:** Developer uploads (`/uploads/*`, `/branches/pr-<N>/publish`) authenticate via SSH-signed `attestation.toml` without requiring GCP accounts, whereas promotion and cleanup (`/promote`, `DELETE /branches/pr-<N>`, `/gc`) must be restricted to GitHub Actions (WIF/OIDC) and Cloud Scheduler. Splitting Cloud Run into two services lets Google's edge enforce IAM on admin routes with zero custom JWT verification code in Rust.
-- **Zero local-disk dependency in `repo_publish`:** Cloud Run instances are ephemeral and stateless. Overlay tree generation must operate purely in memory on `RepoTreeManifest` + package metadata rather than reading local tarballs from disk.
+- **Zero local-disk dependency in `repository/publish.rs`:** Cloud Run instances are ephemeral and stateless. Overlay tree generation must operate purely in memory on `RepoTreeManifest` + package metadata rather than reading local tarballs (or local `packages/` / `system/profiles.toml` checkouts) from disk.
 - **Low-overhead launch economics:** Direct GCS public reads + scale-to-zero Cloud Run + Secret Manager keep idle monthly cost near zero while remaining cleanly upgradable to a CDN front-end if traffic grows.
 
 ---
@@ -38,17 +38,17 @@ Specify the production Google Cloud Platform (GCP) hosting, storage, authenticat
 
 ```mermaid
 flowchart LR
-    Client["straylight sync clients"] -->|HTTPS GET objects/trees/branches| GCS["GCS Bucket\n(public-read, private-write)"]
-    Dev["Maintainer\n(straylight pkg upload)"] -->|1. POST /uploads/init\n3. commit & publish\nSSH attestation| PubRun["Cloud Run:\nstraylight-registry-public\n(--allow-unauthenticated)"]
-    Dev -->|2. Signed V4 PUT\nincoming/sha256.tar.gz| GCS
-    PubRun -->|Verify PR & authorized_builders| GH["GitHub REST API\n(freeside-os/packages)"]
-    PubRun -->|Read/Write objects & pr-N heads\nIAM signBlob| GCS
+    Client["straylight sync clients"] -->|"HTTPS GET objects/trees/branches"| GCS["GCS Bucket<br/>(public-read, private-write)"]
+    Dev["Maintainer<br/>(straylight pkg upload)"] -->|"1. POST /uploads/init<br/>3. commit & publish<br/>SSH attestation"| PubRun["Cloud Run:<br/>straylight-registry-public<br/>(--allow-unauthenticated)"]
+    Dev -->|"2. Signed V4 PUT<br/>incoming/sha256.tar.gz"| GCS
+    PubRun -->|"Verify PR & authorized_builders"| GH["GitHub REST API<br/>(freeside-os/packages)"]
+    PubRun -->|"Read/Write objects & pr-N heads<br/>IAM signBlob"| GCS
 
-    GHA["GitHub Actions\n(promote-main / cleanup-pr)"] -->|WIF / OIDC\nPOST /promote, DELETE /pr-N| AdmRun["Cloud Run:\nstraylight-registry-admin\n(--no-allow-unauthenticated)"]
-    Sched["Cloud Scheduler\n(Daily Cron)"] -->|OIDC IAM\nPOST /gc| AdmRun
-    AdmRun -->|CAS head.toml & GC| GCS
-    SM["GCP Secret Manager\n(Ed25519 signing key)"] -.->|Mounted secret| PubRun
-    SM -.->|Mounted secret| AdmRun
+    GHA["GitHub Actions<br/>(promote-main / cleanup-pr)"] -->|"WIF / OIDC<br/>POST /promote, DELETE /pr-N"| AdmRun["Cloud Run:<br/>straylight-registry-admin<br/>(--no-allow-unauthenticated)"]
+    Sched["Cloud Scheduler<br/>(Daily Cron)"] -->|"OIDC IAM<br/>POST /gc"| AdmRun
+    AdmRun -->|"CAS head.toml & GC"| GCS
+    SM["GCP Secret Manager<br/>(Ed25519 signing key)"] -.->|"Mounted secret"| PubRun
+    SM -.->|"Mounted secret"| AdmRun
 ```
 
 ---
@@ -77,10 +77,10 @@ flowchart LR
 - Any route outside a service's `--role` returns `404 Not Found`.
 - Neither service runs `--static-read`; public reads go directly to GCS.
 
-### 3. Rust Adapters & `repo_publish` Refactor (`straylight`)
+### 3. Rust Adapters & `repository/publish.rs` Refactor (`straylight`)
 
-#### 3.1 In-Memory Overlay Refactor (`straylight/src/repository/publish.rs`) *(Implemented)*
-`build_overlay_tree_manifest` in `straylight/src/repository/publish.rs` computes `trees/<hash>.toml` in memory from `(RepoTreeManifest, packages_dir, profiles_path, BTreeMap<String, RepoPackage>)`, and `StorageBackend` in `straylight/src/repository/registry/storage.rs` exposes pure object operations without `root_dir()` or `file_path_for_read()`, so `publish_overlay_branch_locked` and `handle_promote` work without local filesystem path assumptions or re-downloading blobs from GCS.
+#### 3.1 In-Memory Overlay Refactor (`straylight/src/repository/publish.rs`) *(Partially Implemented)*
+`build_overlay_tree_manifest` in `straylight/src/repository/publish.rs` computes `trees/<hash>.toml` in memory from `(RepoTreeManifest, packages_dir, profiles_path, BTreeMap<String, RepoPackage>)`, and `StorageBackend` in `straylight/src/repository/registry/storage.rs` exposes pure object operations without `root_dir()` or `file_path_for_read()`, removing local tarball assumptions. Remaining work for stateless Cloud Run execution is loading `packages/` manifests and `system/profiles.toml` without requiring local filesystem paths (`packages_dir` / `profiles_path`).
 
 #### 3.2 `GcsStorage` (`StorageBackend` Implementation)
 Implement a thin direct GCS JSON API v1 client (no heavy GCP SDK crate, keeping `straylight-registry` small and `musl`-compatible):
@@ -103,8 +103,8 @@ When `--base-tree` is omitted in `straylight/src/repository/upload.rs`, verify `
 ### 4. Release Signing Key Custody
 
 - Store the Ed25519 private signing key in **GCP Secret Manager** (`straylight-release-signing-key`) and mount it as a read-only secret file into Cloud Run (`/run/secrets/signing-key`, passed via `--signing-key`).
-- Zero signing format changes: `straylight` continues verifying standard Ed25519 signatures on `head.toml.sig`.
-- Public key distribution remains pinned in `/usr/lib/freeside/keys/default/release.pub` (matching [FLIP-0003](FLIP-0003-multi-repo-and-publishing.md)).
+- Zero signing format changes: `straylight` continues verifying standard Ed25519 signatures on `head.toml.sig` and `trees/<hash>.toml.sig`.
+- Public key distribution remains pinned under `/usr/lib/freeside/keys/default/*.pub` (matching [FLIP-0003](FLIP-0003-multi-repo-and-publishing.md), where `straylight-registry keygen` emits `<key_id>.pub`).
 
 ### 5. Two-Tier Garbage Collection
 

@@ -726,9 +726,10 @@ When a container is activated, the orchestrator allocates a custom network names
 1. **Kernel Pipe Pair:** It appends `--network-veth` to `nspawn`. The Linux kernel establishes a virtual ethernet pair: a device interface named `ve-[ws_hash]` on the host, and `host0` inside the container.
 2. **Dynamic Private Addressing:** The host's system-level `systemd-networkd` possesses a default matching profile for `ve-*` devices. It dynamically spins up a private bridge or local routing endpoint, serving Link-Local DHCP address blocks inside the private `192.168.123.x` subnet. The guest container is assigned an isolated host-accessible private IP (e.g., `192.168.123.45`).
 
-### B. Zero-Config Resolution via `nss-mymachines`
+### B. Zero-Config Hostname Resolution
 
-Rather than polluting `/etc/hosts` with fragile and mutable IP mappings, Freeside integrates Name Service Switch (NSS) lookup bindings:
+> [!NOTE]
+> **Musl Host Constraint:** Because Freeside's bare-metal host uses `musl-libc` (which does not support glibc NSS loadable modules) and builds `systemd` with `-Dnss-mymachines=disabled`, host-side `.simstim` hostname resolution cannot rely on `nss-mymachines`. Implementation will instead register container machine names via a local DNS resolver (`systemd-resolved` stub / local DNS responder) or managed `/etc/hosts` entries scoped to `simstimd`.
 
 1. **Machine Registration:** When `simstimd` boots the `systemd-nspawn` instance, it assigns the container a deterministic hostname using the machine name specified inside `.simstim` (or defaults to the folder name, e.g. `p50-box`):
 
@@ -736,14 +737,8 @@ Rather than polluting `/etc/hosts` with fragile and mutable IP mappings, Freesid
    --machine=p50-box
    ```
 
-2. **NSS Lookup Handoff:**
-   * Freeside’s bare-metal host uses `glibc`’s Name Service Switch to resolve hostnames. Its default `/etc/nsswitch.conf` profile is pre-configured with the `mymachines` module:
-
-     ```text
-     hosts: mymachines resolve [!UNAVAIL=return] files myhostname dns
-     ```
-
-   * When an operator opens their host browser or initiates an API call to `http://p50-box:8080/`, `glibc` intercepts the name request, hands name resolution to systemd's active machine registrar, resolves `p50-box` directly to `192.168.123.45` instantly, and bridges the connection natively with zero physical port clashes.
+2. **Host DNS Resolution:**
+   * When an operator opens their host browser or initiates an API call to `http://p50-box:8080/`, the host resolver maps `p50-box` directly to the container's private veth IP (`192.168.123.45`), bridging the connection cleanly with zero physical port clashes on `localhost`.
 
 ### C. Local Port Forwarding Mappings
 

@@ -28,8 +28,8 @@ Wintermute follows a strict hexagonal architecture inside [wintermute/app/](http
    - **Antigravity SDK Harness ([antigravity_harness.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/antigravity_harness.py)):** Maps role definitions to `LocalAgentConfig` (with upfront `ModelTarget` / `GeminiAPIEndpoint` / `VertexEndpoint` + `service_tier`), `LocalOpenAIAgentConfig`, or `LiteRTAgentConfig` with per-role `thinking_level`, `TemplatedSystemInstructions`, `CompactionConfig`, `RetryConfig`, `ToolOutputTruncationConfig`, `.wintermute/appdata` isolation (`app_data_dir`), deterministic tool/skill ordering, exact allowlist policies, raw build-command guards, scoped `SubagentConfig` wiring, `@hooks.pre_tool_call_decide` worktree materialization, `@hooks.post_tool_call` / `@hooks.on_tool_error` telemetry, `@hooks.on_interaction` structured selection, `sandbox_status` verification, and session continuation (`conversation_id`).
    - **Rig Tool Synthesizer ([rig_synthesizer.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/rig_synthesizer.py)):** Introspects `rig`'s MCP/command schema into typed Python `rig_*` tools scoped per role and domain (with output compaction and per-scope `build_locks`), plus `dispatch_work_unit` and `escalate_to_orchestrator`.
    - **Worktree Manager ([worktree_manager.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/worktree_manager.py)):** Manages ephemeral per-task workspaces (`.wintermute/worktrees/<task_id>` with lazy `git worktree add`, plus `--no-worktree` direct mode) and isolated `build/workspace/<task_id>` outputs.
-   - **SQLite Storage ([sqlite_storage.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/sqlite_storage.py)):** Unified persistence for tasks, work units, subagent runs, audit events, cost ledger, model pricing cache, and hybrid `FTS5` + `sqlite-vec` memory.
-   - **Auto-Pricing Catalog ([pricing_catalog.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/pricing_catalog.py)):** Syncs live model rates from `models.dev` with OpenRouter fallback and hardcoded emergency rates.
+   - **SQLite Storage ([sqlite_storage.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/sqlite_storage.py)):** Unified persistence for tasks, work units, subagent runs, audit events, cost ledger, model pricing cache, and hybrid `FTS5` + pure-Python cosine similarity memory.
+   - **Auto-Pricing Catalog ([pricing_catalog.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/outbound/pricing_catalog.py)):** Syncs live model rates from `models.dev` with LiteLLM JSON fallback and fuzzy tier emergency rates.
 4. **Inbound CLI, REPL & Web Mission Control ([wintermute/app/adapters/inbound/](https://github.com/freeside-os/wintermute/blob/main/app/adapters/inbound)):**
    - **CLI & REPL ([cli/main.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/inbound/cli/main.py)):** Click + Rich terminal interface supporting `chat`, `exec`, `ui`, `sessions`, `packages`, `budget`, `tools`, `pipelines`, `models`, and `memory`, displaying `active_server_lease` ownership when sessions run under the web server.
    - **Web Mission Control & Admin Console ([web/__init__.py](https://github.com/freeside-os/wintermute/blob/main/app/adapters/inbound/web/__init__.py)):** BlackSheep + Uvicorn + Jinja2 + vendored Pico CSS / HTMX / Alpine.js browser UI on `127.0.0.1:8420` with live SSE (`Last-Event-ID` replay), parallel `WorkUnit` inspection, inline HITL replies, `READY_FOR_REVIEW` diff review & Approve/Land (`ff` / `no-ff`), budget/pricing governance, lock/worktree operations, platform introspection, and hybrid memory administration. Non-loopback bindings require `WINTERMUTE_WEB_TOKEN`.
@@ -50,10 +50,10 @@ Wintermute uses a clean three-tier configuration model:
 
 | Template | Default Domains | Stages & Behavior |
 | :--- | :--- | :--- |
-| **`package_lifecycle`** | `packages` | `scaffold_or_edit` -> `static_verify` (`pkg::verify`, `pkg::resolve`) -> `sandbox_build` (`pkg::build`) -> `troubleshoot_build` (on fail only) -> `compliance_review` -> `reverify_after_review` -> `commit` |
-| **`tdd_coding`** | `straylight`, `installer`, `fstools`, `wintermute` (`complex`) | `write_tests` (test files only) -> `implement` (dirty-worktree aware) -> `validate_green` (`@domain_test`) -> `refactor` (with `ReviewVerdict` / diff) -> `validate_refactor` -> `commit` |
-| **`standard_change`** | `docs`, plus `simple` code fixes | `implement` -> `validate_1` (`@domain_test`) -> `refactor` -> `validate_2` -> `commit` |
-| **`verify_and_commit`** | Recovery (`verify_and_commit`) | `validate_existing` (`@domain_test`) -> `troubleshoot_existing` (on fail) -> `review` -> `validate_after_review` -> `commit` (lands pre-existing uncommitted worktree edits without `require_file_edits` deadlocks) |
+| **`package_lifecycle`** | `packages` | `scaffold_or_edit` -> `static_verify` (`utils pkg verify`, `utils pkg resolve`) -> `sandbox_build` (`build`) -> `troubleshoot_build` (on fail only, loops to `static_verify`) -> `compliance_review` (read-only, loops to `scaffold_or_edit` on reject) -> `commit` |
+| **`tdd_coding`** | `straylight`, `installer`, `fstools`, `wintermute` (`complex`) | `write_tests` (test files only) -> `implement` (dirty-worktree aware) -> `validate_green` (`@domain_test`) -> `review` (read-only `ReviewVerdict`, loops to `implement` on reject) -> `commit` |
+| **`standard_change`** | `docs`, plus `simple` code fixes | `implement` -> `validate_1` (`@domain_test`) -> `review` (read-only, loops to `implement` on reject) -> `commit` |
+| **`verify_and_commit`** | Recovery (`verify_and_commit`) | `validate_existing` (`@domain_verify`) -> `troubleshoot_existing` (on fail) -> `review` (read-only, loops to `troubleshoot_existing` on reject) -> `commit` (lands pre-existing uncommitted worktree edits without `require_file_edits` deadlocks) |
 | **`investigation_audit`** | Explicit (`investigation_audit`) | Read-only `research` -> `synthesize` stages (`read_only = true`, no edits/commits) |
 
 A work unit **cannot** commit if files were modified after the last passing `GATE` stage, guaranteeing verified commits.
@@ -64,7 +64,7 @@ A work unit **cannot** commit if files were modified after the last passing `GAT
 
 Agents never run raw `cargo`, `pytest`, `straylight`, or `fstools` shell commands directly—`run_command` policies block those invocations and route agents through synthesized `rig_*` tools (such as `rig_utils_pkg_verify`, `rig_build`, `rig_test`). Before executing writes or `rig` targets affecting a sub-repo, Wintermute lazily materializes that sub-repo in the task worktree.
 
-Package recipes also integrate directly with [fstools/src/fstools/pkg.py](https://github.com/freeside-os/fstools/blob/main/src/fstools/pkg.py) and [just/pkg.just](https://github.com/freeside-os/freeside/blob/main/just/pkg.just) (`verify`, `verify-all`, `resolve`, `build`, `checksum`, `audit`, `logs`, `create`).
+Package recipes integrate directly with [fstools/src/fstools/pkg.py](https://github.com/freeside-os/fstools/blob/main/src/fstools/pkg.py) via `rig utils pkg` (`verify`, `resolve`, `build`, `checksum`, `check-updates`, `audit`, `logs`, `create`).
 
 ---
 
@@ -76,61 +76,61 @@ First, create a git-ignored `.env` file at the Freeside root from [.env-example]
 cp .env-example .env
 ```
 
-Use the root `just` wrapper (`just wintermute ...`) or run `uv run --directory wintermute wintermute ...`:
+With `mise` activated in the workspace root (`.mise.toml` puts `wintermute/.venv/bin` on `PATH`), run `wintermute ...` directly (or `uv run --directory wintermute wintermute ...`):
 
 ```bash
 # Start an interactive REPL session (or continue the most recent stored session)
-just wintermute chat
-just wintermute chat --continue
-just wintermute chat --resume task_abc123
+wintermute chat
+wintermute chat --continue
+wintermute chat --resume session_abc123def456
 
 # List, inspect, resume, rename, or delete stored cross-process sessions
-just wintermute sessions list
-just wintermute sessions show latest
-just wintermute sessions resume task_abc123
-just wintermute sessions rename task_abc123 "zlib Musl Fix"
-just wintermute sessions delete task_abc123
+wintermute sessions list
+wintermute sessions show latest
+wintermute sessions resume session_abc123def456
+wintermute sessions rename session_abc123def456 "zlib Musl Fix"
+wintermute sessions delete session_abc123def456
 
 # Check upstream package versions, scan CVEs, or trigger remediation
-just wintermute packages check
-just wintermute packages status
-just wintermute packages upgrade zlib
-just wintermute packages cve-check
-just wintermute packages patch-cve openssl CVE-2025-1234
+wintermute packages check
+wintermute packages status
+wintermute packages upgrade zlib
+wintermute packages cve-check
+wintermute packages patch-cve openssl CVE-2025-1234
 
 # Start the Web Mission Control & Admin server (default 127.0.0.1:8420)
-just wintermute ui
-WINTERMUTE_WEB_TOKEN="secret" just wintermute ui 0.0.0.0 8420
+wintermute ui
+WINTERMUTE_WEB_TOKEN="secret" wintermute ui --host 0.0.0.0 --port 8420
 
 # Execute a single prompt non-interactively
-just wintermute exec "Patch CVE-2025-1234 in zlib" --domain packages --target zlib
+wintermute exec "Patch CVE-2025-1234 in zlib" --domain packages --target zlib
 
 # Execute directly in the workspace without creating a git worktree
-just wintermute exec "Update README notes" --domain docs --no-worktree
+wintermute exec "Update README notes" --domain docs --no-worktree
 
 # Resume a paused or existing session (optionally granting extra budget) or retry a WorkUnit
-just wintermute exec --resume task_abc123 --budget-top-up 5.0
-just wintermute exec --work-unit wu_xyz789 --from-start
+wintermute exec --resume session_abc123def456 --budget-top-up 5.0
+wintermute exec --work-unit wu_xyz789 --from-start
 
 # Inspect configured pipelines, models/pricing, role-scoped tools, and budget
-just wintermute pipelines
-just wintermute models
-just wintermute tools --role senior_coder --domain packages
-just wintermute budget
+wintermute pipelines
+wintermute models
+wintermute tools --role senior_coder --domain packages
+wintermute budget
 
 # Reset current month budget (forgets all monthly expenses and any extra task/daily budget added)
-just wintermute budget reset
+wintermute budget reset
 
 # Search, inspect, add, or consolidate hybrid knowledge entries
-just wintermute memory search "musl static link"
-just wintermute memory add "zlib musl build" "Set LDFLAGS=-static" --domain packages --target zlib
-just wintermute memory consolidate --domain packages --target zlib
+wintermute memory search "musl static link"
+wintermute memory add "zlib musl build" "Set LDFLAGS=-static" --domain packages --target zlib
+wintermute memory consolidate --domain packages --target zlib
 
-# Run linter and test suite
-just wintermute lint
-just wintermute test
+# Run linter and test suite via rig
+rig lint wintermute
+rig test wintermute
 ```
 
-Inside `wintermute chat`, slash commands provide live inspection and control: `/sessions [n|<id>|show <id>|delete <id>|rename <id> <title>|resume <id>]`, `/resume <id|prefix|#n|latest>`, `/rename <title>`, `/new`, `/status [id]`, `/fast-path [on|off]`, `/wu-resume [id] [hint]`, `/wu-retry [id] [hint]`, `/history [n]`, `/retry [n]`, `/pipeline`, `/cost [id]`, `/budget +<amount> | daily [+]<amount> | reset [YYYY-MM]`, `/diff`, `/tools [role] [domain]`, `/memory [query]`, `/help`, and `/exit`.
+Inside `wintermute chat`, slash commands provide live inspection and control: `/sessions [n|<id>|show <id>|delete <id>|rename <id> <title>|resume <id>]`, `/resume <id|prefix|#n|latest>`, `/rename <title>`, `/new`, `/status [id]`, `/fast-path [on|off]`, `/wu-resume [id] [hint]`, `/wu-retry [id] [hint]`, `/history [n]`, `/retry [n]`, `/pipeline`, `/cost [id]`, `/budget +<amount> | daily [+]<amount> | reset [YYYY-MM]`, `/diff`, `/tools [role] [domain]`, `/memory [query]`, `/help`, and `/exit` (or `/quit`).
 
 For architecture details, extension guides (how to add new agents, skills, tools, and pipelines), and the full SQLite Entity-Relationship (ER) schema, see [wintermute/docs/architecture.md](https://github.com/freeside-os/wintermute/blob/main/docs/architecture.md) and [Wintermute Architecture Specification](../specifications/wintermute_architecture.md).

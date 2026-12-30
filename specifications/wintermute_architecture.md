@@ -61,13 +61,13 @@ flowchart TD
 
 ### Session Modes
 
-A Session's `mode` controls how it accepts and executes work:
+A Session's runtime `mode` controls how it accepts and executes work:
 
 * **`multi` (default):** Full multi-agent orchestration supporting decomposition into parallel/DAG WorkUnits inside an isolated multi-repo worktree.
 * **`single`:** Serialized single-unit execution without parallel fan-out.
-* **`plan`:** Forces an inspect-then-propose approval step (`ask_question`) before any mutating WorkUnit can be dispatched.
 * **`ask`:** Question-and-answer posture focused on read-only inspection and discussion.
-* **`auto`:** Automated execution mode (used by template/background workflows).
+
+*(Note: Plan Mode — forcing an inspect-then-propose approval step via `ask_question` before mutating WorkUnits — is toggled orthogonally via the `plan_mode` boolean flag rather than `mode`. The domain enum also reserves `plan` and `auto` values for compatibility, which runtime execution coerces to `single`/`multi`.)*
 
 ### Session Templates
 
@@ -88,17 +88,17 @@ Wintermute uses a **hub-and-spoke organization**, not free-form peer-to-peer age
 flowchart TD
     Operator["Operator"] <--> Orch["orchestrator<br/>(neon · medium thinking)<br/>Owns Session, Plan & Recovery"]
 
-    Orch -. "direct read-only Q&A / parallel fan-out" .-> Res["researcher<br/>(hydrogen · low)<br/>Read-Only Explorer"]
+    Orch -. "direct read-only Q&A / parallel fan-out" .-> Res["researcher<br/>(helium · low)<br/>Read-Only Explorer"]
     Orch -- "dispatches WorkUnits / DAGs" --> Pipe["Stage-Gate Pipeline Engine"]
-    Orch -. "in-turn failure diagnosis" .-> TS["troubleshooter<br/>(hydrogen · medium)<br/>Failure Recovery"]
+    Orch -. "in-turn failure diagnosis" .-> TS["troubleshooter<br/>(helium · medium)<br/>Failure Recovery"]
 
     subgraph Specialists ["Pipeline Stage Specialists"]
-        SC["senior_coder<br/>(hydrogen · high)<br/>Complex Changes"]
-        JC["junior_coder<br/>(hydrogen · low)<br/>Routine Changes"]
-        DW["doc_writer<br/>(hydrogen · low)<br/>Docs & Specs"]
-        TS2["troubleshooter<br/>(hydrogen · medium)<br/>Build/Gate Fixes"]
-        Rev["reviewer<br/>(hydrogen · high)<br/>Read-Only Diff Audit"]
-        Res2["researcher<br/>(hydrogen · low)<br/>Audit Research"]
+        SC["senior_coder<br/>(helium · high)<br/>Complex Changes"]
+        JC["junior_coder<br/>(helium · low)<br/>Routine Changes"]
+        DW["doc_writer<br/>(helium · low)<br/>Docs & Specs"]
+        TS2["troubleshooter<br/>(helium · medium)<br/>Build/Gate Fixes"]
+        Rev["reviewer<br/>(helium · high)<br/>Read-Only Diff Audit"]
+        Res2["researcher<br/>(helium · low)<br/>Audit Research"]
     end
 
     Pipe --> Specialists
@@ -112,12 +112,12 @@ Default model profiles, thinking levels, and per-turn safety caps are defined in
 | Role | Default Model & Thinking | Call / Token Caps | Responsibility |
 | :--- | :--- | :--- | :--- |
 | **`orchestrator`** | `neon` (`gemini-4-neon`), `medium` | 120 model / 200 tool / 2M tokens | Unified session lead: conversation, codebase Q&A, Plan Mode, multi-repo decomposition, WorkUnit/DAG dispatch, in-turn recovery, progress tracking, completion reporting, and PR creation. Legacy role names `coordinator` and `tech_lead` map here. |
-| **`senior_coder`** | `hydrogen` (`gemini-4-helium`), `high` | 50 model / 100 tool / 500K tokens | Complex Rust/Python implementation, multi-file refactoring, deep compiler/linker debugging, and tricky package/CVE work. |
-| **`junior_coder`** | `hydrogen` (`gemini-4-helium`), `low` | 20 model / 40 tool / 150K tokens | Fast, routine changes: manifest bumps, simple bug fixes, scaffolding, and boilerplate. |
-| **`troubleshooter`** | `hydrogen` (`gemini-4-helium`), `medium` | 25 model / 50 tool / 250K tokens | Failure-recovery specialist invoked on failing pipeline gates (`run_only_on_failure`) or directly by `orchestrator` to inspect logs/diffs and fix root causes. |
-| **`researcher`** | `hydrogen` (`gemini-4-helium`), `low` | 20 model / 40 tool / 150K tokens | Read-only codebase explorer, build-log analyzer, and web/upstream researcher. Runs directly under `orchestrator` (`invoke_subagent` / `run_workflow`) or inside `investigation_audit` stages. |
-| **`reviewer`** | `hydrogen` (`gemini-4-helium`), `high` | 20 model / 50 tool / 500K tokens | Strictly read-only diff and compliance auditor. Evaluates `git diff` against Freeside conventions and emits a structured `ReviewVerdict` (`approved`, `summary`, `issues`). |
-| **`doc_writer`** | `hydrogen` (`gemini-4-helium`), `low` | 15 model / 30 tool / 100K tokens | Technical writer for `docs/` specifications, guides, reference schemas, and READMEs. |
+| **`senior_coder`** | `helium` (`gemini-helium`), `high` | 50 model / 100 tool / 500K tokens | Complex Rust/Python implementation, multi-file refactoring, deep compiler/linker debugging, and tricky package/CVE work. |
+| **`junior_coder`** | `helium` (`gemini-helium`), `low` | 20 model / 40 tool / 150K tokens | Fast, routine changes: manifest bumps, simple bug fixes, scaffolding, and boilerplate. |
+| **`troubleshooter`** | `helium` (`gemini-helium`), `medium` | 25 model / 50 tool / 250K tokens | Failure-recovery specialist invoked on failing pipeline gates (`run_only_on_failure`) or directly by `orchestrator` to inspect logs/diffs and fix root causes. |
+| **`researcher`** | `helium` (`gemini-helium`), `low` | 20 model / 40 tool / 150K tokens | Read-only codebase explorer, build-log analyzer, and web/upstream researcher. Runs directly under `orchestrator` (`invoke_subagent` / `run_workflow`) or inside `investigation_audit` stages. |
+| **`reviewer`** | `helium` (`gemini-helium`), `high` | 20 model / 50 tool / 500K tokens | Strictly read-only diff and compliance auditor. Evaluates `git diff` against Freeside conventions and emits a structured `ReviewVerdict` (`approved`, `summary`, `issues`). |
+| **`doc_writer`** | `helium` (`gemini-helium`), `low` | 15 model / 30 tool / 100K tokens | Technical writer for `docs/` specifications, guides, reference schemas, and READMEs. |
 
 ### Capability & Safety Matrix
 
@@ -193,7 +193,7 @@ sequenceDiagram
    * **`dispatch_work_unit`:** Single self-contained change (runs inline through its pipeline and returns the outcome immediately).
    * **`dispatch_work_units`:** Batch dispatch for independent items such as upgrading all outdated packages in a package group (checked first with a single `rig_utils_pkg_check_updates` call).
    * **`submit_work_unit_dag`:** Multi-step or cross-repo plan expressed as a validated directed acyclic graph of WorkUnits with explicit `key`, `depends_on`, and `file_scopes`.
-5. **Fast-Path (Optional):** When explicitly requested (`--fast-path`, `/fast-path on`, or `fast_path:` prefix; disabled by default via `pipeline.enable_fast_path = false`), Wintermute bypasses the orchestrator planning turn and runs a single WorkUnit directly through its stage-gate pipeline.
+5. **Fast-Path (Optional):** When explicitly requested (`--fast-path`, `/fast-path on`, or `fast_path:` prefix), Wintermute bypasses the orchestrator planning turn and runs a single WorkUnit directly through its stage-gate pipeline.
 
 ### DAG Validation & Scope Exclusivity
 
@@ -215,8 +215,9 @@ When a WorkUnit stops short of completion (failed gate retries, agent escalation
 * **`skip_work_unit`** — Mark an obsolete WorkUnit `SKIPPED`, automatically unblocking dependents waiting on it.
 * **`cancel_work_unit`** — Abort a WorkUnit permanently (downstream dependents derive as `BLOCKED_BY_UPSTREAM`).
 * **`resolve_work_unit`** — Mark a clean, verified no-op `COMPLETED` (for example, a package that was already at the latest version and passed verification). Refuses if uncommitted edits exist or a gate failed.
-* **`commit_verified_work_unit`** — Run domain validation and commit valid pre-existing uncommitted worktree edits.
-* **`ask_question`** — Pause the session cleanly in `WAITING_FOR_INPUT` when an operator decision is required.
+* **`get_work_unit_status`** — Inspect the current status, attempts, and gate outcomes of a WorkUnit.
+* **`discard_worktree_paths`** — Discard unwanted uncommitted edits in the session worktree cleanly.
+* **`ask_question`** — Pause the session cleanly in `WAITING_FOR_INPUT` when an operator decision is required. *(Uncommitted edits are handed back to a WorkUnit via `retry_work_unit` or `verify_and_commit` rather than committed directly by the orchestrator.)*
 
 ### Live Progress & Session Completion
 
@@ -271,7 +272,7 @@ stateDiagram-v2
     RUNNING --> CANCELLED
     ESCALATED --> PENDING: "retry / replace"
     ESCALATED --> RUNNING
-    ESCALATED --> COMPLETED: "resolve / commit_verified"
+    ESCALATED --> COMPLETED: "resolve_work_unit"
     ESCALATED --> SKIPPED: "skip_work_unit"
     ESCALATED --> CANCELLED: "cancel_work_unit"
     PENDING --> SKIPPED
@@ -324,7 +325,7 @@ Every WorkUnit runs through a declarative **Pipeline Template** configured in `w
 | **`package_lifecycle`** | `packages` | `scaffold_or_edit` → `static_verify` (`utils pkg verify`, `utils pkg resolve`) → `sandbox_build` (`build`) → *(on fail)* `troubleshoot_build` (attaches logs, loops to `static_verify`) → `compliance_review` (read-only, loops to `scaffold_or_edit` on reject) → `commit` |
 | **`tdd_coding`** | `straylight`, `installer`, `fstools`, `wintermute` | `write_tests` (test files only) → `implement` → `validate_green` (`@domain_test`, loops to `implement` on fail) → `review` (read-only, loops to `implement` on reject) → `commit` |
 | **`standard_change`** | `docs` (and fallback default) | `implement` (`doc_writer` for `docs`) → `validate_1` (`@domain_test`, loops to `implement` on fail) → `review` (read-only, loops to `implement` on reject) → `commit` |
-| **`verify_and_commit`** | Recovery | `validate_existing` (`@domain_test`) → *(on fail)* `troubleshoot_existing` (loops to `validate_existing`) → `review` (read-only, loops to `troubleshoot_existing` on reject) → `commit` |
+| **`verify_and_commit`** | Recovery | `validate_existing` (`@domain_verify` via `[pipeline.domain_verification_validators]`) → *(on fail)* `troubleshoot_existing` (loops to `validate_existing`) → `review` (read-only, loops to `troubleshoot_existing` on reject) → `commit` |
 | **`investigation_audit`** | Explicit | `research` (`researcher`, read-only) → `synthesize` (`reviewer`, read-only). Zero edits or commits. |
 
 ---
@@ -342,7 +343,7 @@ Wintermute separates **infrastructure**, **agent permissions**, and **domain wor
 ### Two-Tier Tool Model & Guardrails
 
 1. **Synthesized `rig_*` Tools:** Wintermute introspects `rig`'s MCP/command schema and synthesizes typed async Python tools (mapping legacy `mod::target` validator names transparently). Agents are routed through `rig_*` tools instead of raw `cargo`, `pytest`, `straylight`, or `fstools` shell commands, which are blocked by policy. Package targets normalize automatically (e.g., `packages/zlib` → `zlib`), build-lock semaphores throttle heavy builds, and `bootstrap::*` / `sandbox::*` targets are strictly excluded.
-2. **Orchestration & Service Tools:** Internal tools backed by Wintermute's application layer — WorkUnit/DAG lifecycle (`dispatch_*`, `submit_work_unit_dag`, `retry_*`, `replace_*`, `skip_*`, `cancel_*`, `resolve_*`, `commit_verified_*`), progress (`update_focus`, `update_steps`), session lifecycle (`complete_session`, `create_pull_request`, `ask_question`), memory (`search_memory`, `save_memory_note`), runtime reloads (`reload_rig_tools`, `reload_wintermute_config`), and audited host-side `http_fetch`.
+2. **Orchestration & Service Tools:** Internal tools backed by Wintermute's application layer — WorkUnit/DAG lifecycle (`dispatch_*`, `submit_work_unit_dag`, `get_work_unit_status`, `retry_*`, `replace_*`, `skip_*`, `cancel_*`, `resolve_*`, `discard_worktree_paths`), progress (`update_focus`, `update_steps`), session lifecycle (`complete_session`, `create_pull_request`, `ask_question`), memory (`search_memory`, `save_memory_note`), runtime reloads (`reload_rig_tools`, `reload_wintermute_config`), and audited host-side `http_fetch`.
 
 Policies are **deny-first exact allowlists**: explicit denies apply first (including write tools on `read_only` stages and raw shell build commands), exact allowed tool names are permitted next, and everything else falls through to a final `deny_all` rule.
 
@@ -354,7 +355,7 @@ Policies are **deny-first exact allowlists**: explicit denies apply first (inclu
 Each Session runs in `.wintermute/worktrees/<task_id>` with isolated `build/workspace/<task_id>` outputs (unless `--no-worktree` direct mode is requested). Sub-repositories are materialized lazily on branch `wintermute/<task_id>` only when touched by a write or build tool. Shared read-only host artifacts (`sandbox-root.tgz`, `straylight`, `fstools`) are symlinked and pre-built package tarballs are hardlinked for copy-on-write sandbox builds. Completed builds promote updated tarballs safely back to the host cache.
 
 ### Hybrid Knowledge & Memory
-Wintermute maintains a persistent engineering memory keyed by `(domain, target)`. Retrieval combines **SQLite FTS5 BM25** full-text search with **768-dimensional vector similarity** (`sqlite-vec` `vec0`, falling back to pure-Python cosine similarity) using **Reciprocal Rank Fusion** (`k = 60`). Embeddings use `gemini-embedding-001` online with a deterministic offline hash fallback. Notes are primed automatically into stage prompts, captured explicitly (`save_memory_note`) or on `commit`, and consolidated once entries per target exceed `consolidate_threshold`.
+Wintermute maintains a persistent engineering memory keyed by `(domain, target)`. Retrieval combines **SQLite FTS5 BM25** full-text search with **768-dimensional vector similarity** (pure-Python cosine similarity over embeddings stored in `knowledge_entries`) using **Reciprocal Rank Fusion** (`k = 60`). Embeddings use `gemini-embedding-001` online with a deterministic offline hash fallback. Notes are primed automatically into stage prompts, captured explicitly (`save_memory_note`) or on `commit`, and consolidated once entries per target exceed `consolidate_threshold`.
 
 ### Cost Accounting & Budget Governance
 Token usage (`prompt`, `cached`, `candidate`, `thoughts`, `total`) and USD spend are tracked per `SubagentRun` and enforced at three levels:
@@ -407,7 +408,7 @@ flowchart TD
     subgraph Outbound ["Outbound Adapters"]
         SDK["Antigravity SDK Harness (Policies, Hooks, Sessions)"]
         Rig["Rig Tool Synthesizer & Build Locks"]
-        DB["SQLite (WAL + FTS5 + sqlite-vec)"]
+        DB["SQLite (WAL + FTS5 + Embeddings)"]
         WT["Multi-Repo Git Worktree Manager"]
         Ext["Pricing Catalog · GitHub PR · fstools · Network Egress"]
     end
@@ -433,7 +434,7 @@ All state lives in a single WAL-mode SQLite database with foreign keys enabled, 
 | :--- | :--- |
 | **Execution & Conversation** | `tasks`, `work_units`, `work_unit_attempts`, `queued_followups`, `subagent_runs`, `task_events`, `task_messages`, `task_attachments`, `session_pull_requests` |
 | **Cost & Settings** | `cost_ledger`, `daily_spend`, `monthly_spend`, `model_pricing_cache`, `runtime_settings` |
-| **Hybrid Memory** | `knowledge_entries`, `knowledge_fts` (`FTS5`), `knowledge_vec` (`sqlite-vec` `vec0`) |
+| **Hybrid Memory** | `knowledge_entries` (includes serialized embeddings), `knowledge_fts` (`FTS5`) |
 | **Package & CVE Watch** | `package_watch_runs`, `package_updates`, `cve_scan_runs`, `package_cves` |
 
 ---

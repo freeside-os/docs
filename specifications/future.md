@@ -12,4 +12,4 @@ Specifications in this section capture forward-looking subsystems and experiment
 
 ## Contents
 
-1. [Simstim Architecture](simstim_architecture.md) — Simulation and hardware-in-the-loop testing architecture.
+1. [Simstim Architecture](simstim_architecture.md) — Declarative, containerized developer workstation architecture (`systemd-nspawn`, Btrfs snapshots, and OCI/glibc toolchains).

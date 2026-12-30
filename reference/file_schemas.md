@@ -23,6 +23,7 @@ version = "1.0.0"                        # string: package version
 description = "Short summary"            # string: descriptive summary
 group = "base"                           # string: 'base' | 'builder' | 'system' | 'linux' | 'server' | 'desktop' | 'extra' | 'live-image'
 dependencies = ["musl"]                  # array of strings: runtime dependencies
+# meta = false                           # optional bool: allow 0 payload files in $DESTDIR (meta-packages)
 
 [[sources]]
 url = "https://example.com/src.tar.gz"   # string: remote source URL (exclusive with file and git)
@@ -32,16 +33,25 @@ checksum = { algorithm = "sha256", value = "<hex>" }  # table: verification chec
 # file = "config.patch"
 # checksum = { algorithm = "sha256", value = "<hex>" }
 
-# Alternative Git Source:
+# Alternative Git Source (cannot include checksum):
 # git = "https://github.com/example/repo.git"
 # ref = "v1.0.0"
 
 [build]
 dependencies = ["llvm", "make"]          # array of strings: build-time dependencies
+# strip = true                           # optional bool: enable/disable centralized ELF stripping (default: true)
 
 [build.environment]
 CFLAGS = "-O3"                           # key-value pairs: custom build variables
 CONFIGURE_ARGS = "--prefix=/usr"
+
+# [security]                             # optional: Grype CycloneDX SBOM / CVE auditing metadata
+# cpe = "cpe:2.3:a:vendor:product:*:*:*:*:*:*:*:*"
+# skip_audit = false                     # optional bool: skip CVE scanning (e.g. first-party Freeside packages)
+# ignore_cves = ["CVE-2025-0000"]        # optional array: suppressed false-positive CVEs
+
+# [upstream]                             # optional: upstream version checker overrides (fstools pkg check-updates)
+# strategy = "github"                    # e.g. 'github' | 'gitlab' | 'pypi' | 'directory' | 'anitya' | 'manual'
 ```
 
 ---
@@ -66,24 +76,24 @@ package:
 
 ## 3. Host Desired Target State (`/etc/freeside/packages.toml`)
 
-Stored in the `/etc` OverlayFS upperdir to declare the target profile, optional pinned tree hash, optional repository URL override, and additive applications. `straylight sync` never mutates this file.
+Stored in the `/etc` OverlayFS upperdir to declare the target profile, optional pinned tree hash, optional repository URL override, and additive applications. The `straylight sync` CLI never mutates this file (though the Varlink `Sync` RPC updates it atomically when `add_packages`/`remove_packages` arguments are passed).
 
 ```toml
 [system]
-profile = "dev"                          # string: baseline system profile
+profile = "dev"                          # string: baseline system profile ('core' | 'server' | 'dev')
 # branch = "main"                        # optional string: overrides repo branch (e.g. "pr-142")
 # tree = "<tree_hash>"                   # optional string: omit (or "latest") to track branch head; set to pin/rollback
 # repo = "http://10.0.2.2:8080"          # optional string: overrides default repo bin_url
 
 [packages]
 apps = [                                 # array of strings: additive remote packages
-    "kitty",
-    "firefox"
+    "zsh",
+    "podman"
 ]
 
 [packages.local.zlib]                    # table: local package staging overrides
-path = "/var/cache/straylight/packages/zlib-1.3.1-1.tar.gz"
-version = "1.3.1"
+path = "/var/cache/straylight/packages/zlib-1.4-1.tar.gz"
+version = "1.4"
 sha256 = "<tarball_sha256_hex>"          # required: verified before extraction
 ```
 
@@ -91,14 +101,16 @@ sha256 = "<tarball_sha256_hex>"          # required: verified before extraction
 
 ## 3b. Repository Configuration (`/etc/freeside/repos.toml`)
 
-Repository definitions (`[repos.<name>]`) seeded at `/usr/share/freeside/etc/freeside/repos.toml` and exposed via OverlayFS at `/etc/freeside/repos.toml` for local overrides. Every repository must define `src_url` unless `binary_only = true` is explicitly set. Trusted Ed25519 keys are scoped per repo under `/usr/lib/freeside/keys/<repo>/*.pub` and `/etc/freeside/keys/<repo>/*.pub`.
+Repository definitions (`[repos.<name>]`) seeded at `/usr/share/freeside/etc/freeside/repos.toml` and exposed via OverlayFS at `/etc/freeside/repos.toml` for local overrides. Every repository must define `src_url` unless `binary_only = true` is explicitly set. By default, trusted Ed25519 keys are scoped per repo under `/usr/lib/freeside/keys/<repo>/*.pub` and `/etc/freeside/keys/<repo>/*.pub` (setting `keys_dir` replaces that lookup list rather than appending to it).
 
 ```toml
 [repos.default]
 branch = "main"
 src_url = "https://github.com/freeside-os/packages.git"
 bin_url = "https://repo.freeside.os"
-# keys_dir = "/usr/lib/freeside/keys/default"  # optional: directory of trusted *.pub Ed25519 keys
+# binary_only = false                          # optional: set true to omit src_url
+# public_key = "<ed25519_hex>"                 # optional: inline hex Ed25519 public key
+# keys_dir = "/usr/lib/freeside/keys/default"  # optional: replaces default *.pub key directory lookup
 # allow_unsigned = false                       # dev-only escape hatch
 # allow_insecure_http = false                  # dev-only escape hatch (loopback http allowed)
 
@@ -123,7 +135,7 @@ mode = "tarball"                         # string: "tarball" (extract sandbox-ro
 fetch_missing = false                    # bool: in "packages" mode, pull missing base/builder tarballs from remote repo into cache
 # repo_url = "https://repo.freeside.os"  # optional: overrides /etc/freeside/repos.toml [repos.default].bin_url when fetch_missing = true
 # branch = "main"                        # optional: repository branch to pull missing sandbox packages from
-# cache_dir = "/var/cache/straylight/packages" # optional: package cache directory for fetched tarballs
+# cache_dir = "/path/to/cache/packages"  # optional: defaults to $STRAYLIGHT_BUILDER_ROOT/cache/packages (or STRAYLIGHT_PKG_CACHE_ROOT)
 # public_key = "<hex>"                   # optional: hex Ed25519 public key for manifest verification
 # keys_dir = "/usr/lib/freeside/keys/default"  # optional: directory of trusted *.pub Ed25519 keys
 # allow_unsigned = false                 # optional: allow unsigned remote manifests (dev/testing only)
@@ -141,7 +153,7 @@ branch = "main"                          # string: tracked repository branch
 tree = "<tree_hash>"                     # string: currently active tree hash
 profile = "dev"                          # string: profile synced in this generation
 synced_at = "1765911600"                 # string: UTC unix timestamp of synchronization
-desired_apps = ["kitty"]                 # array of strings: desired apps at sync time
+desired_apps = ["zsh"]                   # array of strings: desired apps at sync time
 
 [local_overrides]                        # map: pkg -> sha256 of local overrides at sync time
 
@@ -235,7 +247,7 @@ path = "./usr/bin/kitty"                 # string: relative target path
 type = "file"                            # string: 'file' | 'symlink' | 'hardlink'
 sha256 = "<sha256_hex>"                  # string: file verification hash (for type = 'file')
 size = 1048576                           # integer: size in bytes (for type = 'file')
-mode = "0755"                            # string: UNIX file mode (for type = 'file')
+mode = "0755"                            # string: UNIX file mode (for files and directories)
 uid = 0                                  # integer: owner UID
 gid = 0                                  # integer: owner GID
 
@@ -259,18 +271,18 @@ target = "./usr/bin/kitty"
 Transient Write-Ahead Log maintained by `straylightd` during a `sync` transaction and removed upon clean commit. Its presence at boot triggers `straylight-recover.service` (`ConditionPathExists=/var/lib/freeside/sync-state.toml`) to clean up any interrupted staging artifacts.
 
 ```toml
-state = "staging"                        # string: 'staging' | 'committing' | 'committed'
+state = "staging"                        # string: 'staging' | 'committing' (deleted on clean commit)
 prev_gen = "@rootfs_gen0"                # string: active generation before sync
 target_gen = "@rootfs_1_a1b2c3d4"        # optional string: target generation name
 target_entry = "freeside-1-a1b2c3d4.conf" # optional string: /boot/loader/entries/ filename
-staged_uki = "uki-7.1.3.efi"             # optional string: newly staged UKI filename
+staged_uki = "uki-7.4.efi"               # optional string: newly staged UKI filename
 ```
 
 ---
 
 ## 9. Package File Ownership Database (`/usr/lib/freeside/db/<pkg>.files` & `<pkg>.manifest`)
 
-Versioned ledger of all relative paths (directories, regular files, symlinks, and hardlinks, with `/etc/...` relocated to `usr/share/freeside/etc/...`) owned by `<pkg>` inside a generation. Alongside `<pkg>.files`, `apply_package_tarball` also persists the package's `meta/package.manifest` at `/usr/lib/freeside/db/<pkg>.manifest` (and `remove_package` cleans up both files) so offline and cross-generation queries (`list`, `show`) always have full descriptions, groups, and dependency metadata.
+Versioned ledger of all relative paths (directories, regular files, symlinks, and hardlinks) owned by `<pkg>` inside a generation. Extraction relocates `/etc/...` to `usr/share/freeside/etc/...` and normalizes UsrMerge paths (`usr/sbin`/`sbin`/`bin` → `usr/bin`; `usr/lib64`/`lib64`/`lib` → `usr/lib`). Alongside `<pkg>.files`, `apply_package_tarball` also persists the package's `meta/package.manifest` at `/usr/lib/freeside/db/<pkg>.manifest` (and `remove_package` cleans up both files) so offline and cross-generation queries (`list`, `show`) always have full descriptions, groups, and dependency metadata.
 
 ### v2 Ledger Format (`# package-db version: 2`)
 
@@ -279,19 +291,23 @@ New writes emit a `# package-db version: 2` header followed by 7-column tab-sepa
 `<type>\t<mode>\t<uid>\t<gid>\t<size>\t<digest>\t<path>`
 
 * **`type`:** `d` (directory), `f` (regular file), `l` (symlink), or `h` (hardlink).
-* **`mode`:** Octal UNIX permissions (e.g. `0755`, `0644`, `0777`).
-* **`uid` / `gid`:** Numeric owner user and group IDs.
-* **`size`:** Byte size for regular files (`0` for non-regular entries).
-* **`digest`:** SHA-256 hex digest for regular files (`-` for directories, symlinks, and hardlinks).
+* **`mode`:** Octal UNIX permissions (e.g. `0755`, `0644`, `0777`), or `-` for hardlinks (`h`).
+* **`uid` / `gid`:** Numeric owner user and group IDs, or `-` for hardlinks (`h`).
+* **`size`:** Byte size for regular files (`f`), or `-` for non-regular entries (`d`, `l`, `h`).
+* **`digest`:**
+  * `f` (regular file): `sha256:<sha256_hex>` (the `sha256:` prefix is mandatory for verification).
+  * `l` (symlink): `target:<link_target>`.
+  * `h` (hardlink): `target:<relocated_target_path>`.
+  * `d` (directory): `-`.
 * **`path`:** Generation-relative path without a leading slash.
 
 ```text
 # package-db version: 2
-d	0755	0	0	0	-	usr/share/freeside/etc/freeside
-f	0755	0	0	2097152	<sha256_hex>	usr/bin/straylight
-f	0644	0	0	512	<sha256_hex>	usr/share/freeside/etc/freeside/repos.toml
-l	0777	0	0	0	-	usr/lib/systemd/system/sockets.target.wants/straylightd.socket
-h	0755	0	0	0	-	usr/bin/straylight-cli
+d	0755	0	0	-	-	usr/share/freeside/etc/freeside
+f	0755	0	0	2097152	sha256:<sha256_hex>	usr/bin/straylight
+f	0644	0	0	512	sha256:<sha256_hex>	usr/share/freeside/etc/freeside/repos.toml
+l	0777	0	0	-	target:../straylightd.socket	usr/lib/systemd/system/sockets.target.wants/straylightd.socket
+h	-	-	-	-	target:usr/bin/straylight	usr/bin/straylight-cli
 ```
 
 ### v1 Backward Compatibility
@@ -302,7 +318,7 @@ During the transition from v1 to v2, readers (`apply_package_tarball`, `remove_p
 
 ## 10. Declarative Phase A Trigger (`/usr/lib/freeside/triggers/<name>.toml`)
 
-Installed by base packages into `/usr/lib/freeside/triggers/*.toml` and executed once inside `@rootfs.next` via `unshare --net --ipc --uts --root=...` (falling back to `chroot`) + `env_clear()` when any `added ∪ updated ∪ removed` path matches a `watch` glob. Optional `for_each_dir` expands `exec` once per sorted subdirectory under that relative path (e.g. `usr/lib/modules/<kver>` for `depmod -a`).
+Installed by base packages into `/usr/lib/freeside/triggers/*.toml` and executed once inside `@rootfs.next` via `/usr/bin/unshare --mount --pid --fork --mount-proc --net --ipc --uts --root=<staging_root> -- <argv>` (falling back to `chroot` only if `/usr/bin/unshare` is absent) with `env_clear()`, `PATH=/usr/bin:/bin`, and `umask(0022)` when any `added ∪ updated ∪ removed` path matches a `watch` glob. `exec[0]` must reside under `/usr/bin/`, `/bin/`, or `/usr/libexec/`. Optional `for_each_dir` expands `exec` once per sorted subdirectory under that relative path (e.g. `usr/lib/modules/<kver>` for `depmod -a`).
 
 ```toml
 [trigger]
@@ -311,3 +327,13 @@ watch = ["usr/lib/udev/hwdb.d/*"]
 exec = ["/usr/bin/systemd-hwdb", "--usr", "update"]
 # for_each_dir = "usr/lib/modules"       # optional: appends each sorted subdir name to exec
 ```
+
+---
+
+## 11. Auxiliary Runtime & Registry State Files
+
+* **`/var/lib/freeside/repo-state.toml`**: Persists last upstream repository check timestamp, remote tree hash, and soft-failed offline errors for `straylight status` and `straylight-check.timer`.
+* **`/var/lib/freeside/pinned-generations.toml`**: List of `@rootfs_*` generation subvolume names protected from `straylight gen prune`.
+* **`/var/lib/freeside/generation-names.toml`**: Map of `@rootfs_*` subvolume names to unique user-assigned generation labels (`straylight gen name`).
+* **`/var/cache/straylight/restore-check.toml`**: Cached `straylight restore` integrity check results keyed by tree hash, generation, and timestamp.
+* **`branches/main/history`**: Newline-delimited list of published `main` tree hashes written by `straylight-registry` and consulted by `POST /gc` retention logic.

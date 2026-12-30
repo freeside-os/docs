@@ -24,9 +24,9 @@ Publish a signed, reproducible musl compiler sandbox tarball (`trees/<tree_hash>
 
 ## Motivation
 
-Today, onboarding a new developer workspace or spinning up a clean CI runner requires running the two-stage bootstrap pipeline (`just bootstrap::build-sandbox` → `rig build sandbox`), compiling every `base` and `builder` package locally before a single application package can be built.
+Onboarding a new developer workspace in `tarball` mode currently requires either running the two-stage Stage 0/1 bootstrap pipeline (`bootstrap/` → `rig build sandbox`) or configuring `[sandbox] mode = "packages"` with `fetch_missing = true` to assemble a sandbox from individual remote `base`/`builder` package tarballs.
 
-- **Slow onboarding & redundant compute:** Most contributors edit non-core packages (`apps`, `system`, `dev`) and should never need to bootstrap a musl toolchain locally.
+- **Slow onboarding & redundant compute:** Most contributors edit non-core packages (`system`, `server`, `extra`, `live-image`) and should never need to bootstrap a musl toolchain locally or download and extract 50+ individual tarballs on first setup.
 - **Reproducibility tied to `tree_hash`:** Because a `main` tree manifest pins the exact compiled `base` and `builder` tarballs, publishing the assembled sandbox directly under `trees/<tree_hash>-sandbox.tgz` guarantees every developer and CI job compiles against the exact same musl userland for a given tree.
 - **PR simplicity:** PRs that do not touch `base`/`builder` automatically inherit `main`'s sandbox; PRs that *do* modify `base`/`builder` already rebuild the sandbox locally via `rig build sandbox` during development and testing.
 
@@ -36,14 +36,14 @@ Today, onboarding a new developer workspace or spinning up a clean CI runner req
 
 ```mermaid
 flowchart LR
-    GHA["GitHub Actions\n(promote-main.yml)"] -->|1. POST /promote\nWIF / OIDC| AdmRun["Cloud Run:\nstraylight-registry-admin"]
-    AdmRun -->|2a. base/builder unchanged:\nserver-side copy + sign .sig| GCS["GCS Bucket\n(trees/<hash>-sandbox.tgz)"]
-    AdmRun -->|2b. base/builder changed:\nreturns sandbox_rebuild_required=true| GHA
-    GHA -->|3. Fetch base+builder tarballs\n& run fstools sandbox build| GHA
-    GHA -->|4. POST /sandbox/init -> Signed PUT\n-> POST /sandbox/commit| AdmRun
-    AdmRun -->|5. Verify SHA-256 & write\ntrees/<hash>-sandbox.tgz.sig| GCS
+    GHA["GitHub Actions<br/>(promote-main.yml)"] -->|"1. POST /promote<br/>WIF / OIDC"| AdmRun["Cloud Run:<br/>straylight-registry-admin"]
+    AdmRun -->|"2a. base/builder unchanged:<br/>server-side copy + sign .sig"| GCS["GCS Bucket<br/>(trees/{hash}-sandbox.tgz)"]
+    AdmRun -->|"2b. base/builder changed:<br/>returns sandbox_rebuild_required=true"| GHA
+    GHA -->|"3. Fetch base+builder tarballs<br/>& run fstools sandbox build"| GHA
+    GHA -->|"4. POST /sandbox/init → Signed PUT<br/>→ POST /sandbox/commit"| AdmRun
+    AdmRun -->|"5. Verify SHA-256 & write<br/>trees/{hash}-sandbox.tgz.sig"| GCS
 
-    Dev["Developer / CI\n(rig build / rig sandbox pull)"] -->|HTTPS GET head.toml + sandbox.tgz + .sig| GCS
+    Dev["Developer / CI<br/>(rig build / rig sandbox pull)"] -->|"HTTPS GET head.toml + sandbox.tgz + .sig"| GCS
 ```
 
 ---

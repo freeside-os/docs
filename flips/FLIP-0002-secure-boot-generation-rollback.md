@@ -47,7 +47,7 @@ Define the complete architecture and two-stage roadmap for running **Freeside OS
 ### Phase 1: Minimal Baseline (Active Target — Secure Boot Off)
 
 1. **Single UKI Source of Truth (`linux-uki`):**
-   - Remove `uki_path` and `latest_uki_sha256` from `channel.toml` generation in `straylight repo generate` (previously `fstools repo generate`).
+   - Remove `uki_path` and `latest_uki_sha256` from repository generation (`straylight-registry generate`, which replaced legacy `channel.toml` with `branches/<branch>/head.toml` + `trees/<tree_hash>.toml` per [FLIP-0003](FLIP-0003-multi-repo-and-publishing.md)).
    - During `straylight sync`, inspect `@rootfs.next/usr/lib/kernel/uki-<kver>.efi` and atomically copy (`tmp` + `fsync` + `rename`) to `/boot/EFI/freeside/uki-<kver>.efi` only if that kernel filename is not already present on `/boot`.
    - Store deduplicated UKIs under `/boot/EFI/freeside/` (outside `/boot/EFI/Linux/`) so `systemd-boot` does not synthesize duplicate raw auto-discovered entries.
 
@@ -64,7 +64,7 @@ Define the complete architecture and two-stage roadmap for running **Freeside OS
      ```
    - `systemd-gpt-auto-generator` combines `root=gpt-auto` with `rootflags=subvol=...` from `options` when mounting `/sysroot`.
 
-3. **Deterministic ESP Garbage Collection (`straylight prune`):**
+3. **Deterministic ESP Garbage Collection (`straylight gen prune`):**
    - Delete `/boot/loader/entries/freeside-<old>.conf` alongside pruned `@rootfs_<old>` Btrfs subvolumes.
    - Delete any `/boot/EFI/freeside/uki-*.efi` no longer referenced by any retained entry in `/boot/loader/entries/`.
 
@@ -108,7 +108,7 @@ flowchart LR
   2. Strip optional `+<tries>-<count>` boot-assessment suffixes.
   3. Strictly allow-list `^freeside-(gen0|[0-9]+-[0-9a-f]{8})$`; ignore anything else (falling back to the Btrfs `default-subvol`).
   4. Emit `/run/systemd/generator/sysroot.mount.d/10-subvol.conf` setting `Options=subvol=/@rootfs_<target>`.
-- **Security boundary:** Because `@rootfs_*` subvolumes live inside the LUKS2-encrypted Btrfs pool and are sealed `ro=true`, tampering with unencrypted `/boot` cannot inject kernel parameters or mount untrusted filesystems. An attacker with `/boot` write access can only select an older *retained* generation (bounded downgrade until `straylight prune` removes old subvolumes).
+- **Security boundary:** Because `@rootfs_*` subvolumes live inside the LUKS2-encrypted Btrfs pool and are sealed `ro=true`, tampering with unencrypted `/boot` cannot inject kernel parameters or mount untrusted filesystems. An attacker with `/boot` write access can only select an older *retained* generation (bounded downgrade until `straylight gen prune` removes old subvolumes).
 - **Unattended boot assessment (`+3` boot counting):** Write new entries as `freeside-<N>-<hash>+3.conf` and mark boots good via `systemd-bless-boot.service` so broken generations automatically roll back after 3 failed boots without duplicating UKIs.
 
 #### 3. Kernel Command Line Architecture (Option B — No Multi-Profile UKIs)
@@ -158,17 +158,17 @@ flowchart LR
 - **Gotchas to account for during implementation:**
   - **PCR 0:** Raw PCR 0 is intentionally dropped so UEFI firmware updates do not break automatic unlock. Revisit `systemd-pcrlock` later if firmware measurement is desired.
   - **PCR 12 vs. global addons:** Toggling `/boot/loader/addons/*.addon.efi` changes TPM PCR 12. Binding raw PCR 12 means adding/removing addons forces a one-time TPM2 re-enrollment via the recovery passphrase; omitting PCR 12 avoids that friction, making it critical that the upstream addon catalog excludes unsafe parameters (`init=`, debug shells, rescue modes).
-  - **Missing `packages/systemd` build support (verified gap):** `packages/systemd/package.justfile` (lines 95–128) enables `-Dukify=enabled` and `-Dlibcryptsetup=enabled`, but does **not** explicitly enable `-Dtpm2=enabled` or `-Dopenssl=enabled`, and `packages/systemd/package.manifest` does not list `tpm2-tss` or `openssl` dependencies. Both are required for `systemd-measure`, `systemd-pcrphase`, and signed-policy support in `systemd-cryptenroll` / `systemd-cryptsetup`. Package recipe updates must be performed via Wintermute.
+  - **Missing `packages/systemd` build support (verified gap):** `packages/systemd/package.justfile` (lines 97–130) enables `-Dukify=enabled` and `-Dlibcryptsetup=enabled`, but does **not** explicitly enable `-Dtpm2=enabled` or `-Dopenssl=enabled`, and `packages/systemd/package.manifest` does not list `tpm2-tss` or `openssl` dependencies. Both are required for `systemd-measure`, `systemd-pcrphase`, and signed-policy support in `systemd-cryptenroll` / `systemd-cryptsetup`. Package recipe updates must be performed via Wintermute.
 
 ---
 
 ## Implementation
 
-| Phase | Repository | Planned Changes |
+| Phase | Repository | Changes & Status |
 | :--- | :--- | :--- |
-| **Phase 1 (Now)** | `installer` | Deploy initial UKI to `/boot/EFI/freeside/uki-<kver>.efi` and write `/boot/loader/entries/freeside-gen0.conf`. |
-| **Phase 1 (Now)** | `straylight` | Copy UKI from `@rootfs.next/usr/lib/kernel/` to `/boot/EFI/freeside/`, emit `.conf` entries with `rootflags=subvol=...`, and prune unreferenced UKIs/entries. |
-| **Phase 1 (Now)** | `straylight` / `fstools` | Deprecate out-of-band `--uki` / `uki_path` and migrate `repo generate` into `straylight repo generate`. |
+| **Phase 1 (Implemented)** | `installer` | Deploy initial UKI to `/boot/EFI/freeside/uki-<kver>.efi` and write `/boot/loader/entries/freeside-gen0.conf`. |
+| **Phase 1 (Implemented)** | `straylight` | Copy UKI from `@rootfs.next/usr/lib/kernel/` to `/boot/EFI/freeside/`, emit `.conf` entries with `rootflags=subvol=...`, and prune unreferenced UKIs/entries via `straylight gen prune`. |
+| **Phase 1 (Implemented)** | `straylight` / `fstools` | Removed out-of-band `--uki` / `uki_path` and migrated repository generation into `straylight-registry generate` ([FLIP-0003](FLIP-0003-multi-repo-and-publishing.md)). |
 | **Phase 2 (Future)** | `packages` *(via Wintermute)* | Enable `-Dtpm2=enabled`, `-Dopenssl=enabled` + `tpm2-tss`/`openssl` deps in `systemd`; trim `linux-uki/cmdline` and add PE + PCR 11 signing to `linux-uki` (`ukify build`); build upstream global `.addon.efi` catalog (incl. `serial-console.addon.efi`); put distro defaults in `freeside-units` (`/usr/lib/{sysctl.d,modprobe.d,modules-load.d}/50-*.conf`). |
 | **Phase 2 (Future)** | `fstools` | Add `freeside-subvol-generator` to `initrd.py` (`base-initramfs`); optionally bundle vendor `modprobe.d` if initramfs drivers require it. |
 | **Phase 2 (Future)** | `installer` | Stage Freeside public PK/KEK/db keys for UEFI enrollment; switch `enroll_tpm2` to `--tpm2-pcrs=7 --tpm2-public-key=<freeside-pcr-pub.pem> --tpm2-public-key-pcrs=11` while keeping recovery passphrase enrollment. |

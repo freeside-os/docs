@@ -26,14 +26,14 @@ The Freeside OS mark is a geometric **O'Neill spindle** rendered as four tapered
 
 ### Asset Inventory
 
-| Asset | Dimensions | Usage |
-| --- | --- | --- |
-| `assets/logo.svg` | `64×64` viewBox | Primary vector mark for headers, footers, READMEs, and lockups. |
-| `assets/org-avatar.png` (`org-avatar.svg`) | `512×512` px | GitHub organization profile image & social avatars (full-bleed `#090c14` with ambient radial glow and ~22% safe margin for square or circle crops). |
-| `assets/favicon.svg` | `64×64` viewBox | Browser tab SVG favicon (includes `#090c14` rounded badge + `#1f293d` border for legibility on both light and dark browser chrome). |
-| `assets/favicon-32x32.png` | `32×32` px | PNG favicon fallback. |
-| `assets/apple-touch-icon.png` | `180×180` px | iOS / mobile home-screen bookmark icon. |
-| `assets/og-card.png` | `1200×630` px | Open Graph / social preview card (source in `website/assets/og-card.svg`). |
+| Asset | Dimensions | Location | Usage |
+| --- | --- | --- | --- |
+| `logo.svg` | `64×64` viewBox | `docs/assets/` & `website/assets/` | Primary vector mark for headers, footers, READMEs, and lockups. |
+| `org-avatar.png` (`org-avatar.svg`) | `512×512` px | `docs/assets/` | GitHub organization profile image & social avatars (full-bleed `#090c14` with ambient radial glow and ~22% safe margin for square or circle crops). |
+| `favicon.svg` | `64×64` viewBox | `docs/assets/` & `website/assets/` | Browser tab SVG favicon (includes `#090c14` rounded badge + `#1f293d` border for legibility on both light and dark browser chrome). |
+| `favicon-32x32.png` | `32×32` px | `docs/assets/` & `website/assets/` | PNG favicon fallback. |
+| `apple-touch-icon.png` | `180×180` px | `docs/assets/` & `website/assets/` | iOS / mobile home-screen bookmark icon. |
+| `og-card.png` (`og-card.svg`) | `1200×630` px | `website/assets/` | Open Graph / social preview card. |
 
 ### Usage Rules
 
@@ -79,7 +79,7 @@ Freeside uses a **deep space navy** dark canvas paired with restrained **cyan-to
 | `--magenta-bright` | `#f042d4` | Gradient endpoint, brand hairline highlights |
 | `--green` | `#4ade80` | Success indicators (`✓`, added packages), `TIP` callouts |
 | `--yellow` | `#fbbf24` | Modified packages (`~`), transitions, `WARNING` callouts |
-| `--red` | `#f87171` | Destructive / error states, `CAUTION` callouts |
+| `CAUTION` / Error Red | `#f87171` | Destructive / error states, `CAUTION` callouts (`docs/_sass/custom/custom.scss`) |
 
 ### Brand Gradient
 
@@ -97,7 +97,7 @@ Use sparingly for:
 
 | Role | Font Family | Fallback Stack | Weights |
 | --- | --- | --- | --- |
-| **UI & Prose** | `Inter` | `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` | `400`, `500`, `600`, `700` |
+| **UI & Prose** | `Inter` | `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif` *(landing site also lists `Oxygen, Ubuntu, Cantarell`)* | `400`, `500`, `600`, `700` |
 | **Code & Technical Labels** | `JetBrains Mono` | `ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace` | `400`, `500`, `600` |
 
 * Load fonts with `display=swap` so text renders immediately with system fonts and upgrades without layout shift.

@@ -31,6 +31,12 @@ layout: default
       <span class="flip-meta-value">{{ page.created }}</span>
     </div>
     {% endif %}
+    {% if page.updated %}
+    <div class="flip-meta-item">
+      <span class="flip-meta-label">Updated</span>
+      <span class="flip-meta-value">{{ page.updated }}</span>
+    </div>
+    {% endif %}
     {% if page.authors %}
     <div class="flip-meta-item">
       <span class="flip-meta-label">Authors</span>

@@ -230,16 +230,16 @@ Signing a single raw TOML file avoids N separate `ssh-keygen` / hardware-key pro
 
 ### 5. Binary & Command Surface
 
-Once `straylight-registry` exists, keeping `straylight repo` splits repo-operator tooling across two binaries for no real benefit. Remove `straylight repo` and place all repository authoring, signing, verification, and serving subcommands on `straylight-registry` (keeping the shared `straylight/src/repo_publish.rs` library unchanged). Likewise, `upload` lives under `straylight pkg upload` because it is a pure local developer command that runs as the calling user (never talking to `straylightd` or root-owned keys):
+Once `straylight-registry` exists, keeping `straylight repo` splits repo-operator tooling across two binaries for no real benefit. Remove `straylight repo` and place all repository authoring, signing, verification, and serving subcommands on `straylight-registry` (using the shared `straylight/src/repository/publish.rs` library). Likewise, `upload` lives under `straylight pkg upload` because it is a pure local developer command that runs as the calling user (never talking to `straylightd` or root-owned keys):
 
 | Binary | Domain | Subcommands |
 | :--- | :--- | :--- |
-| **`straylight`** | Host client (`straylightd`) + local dev (`pkg`) | `status`, `add`, `remove`, `sync`, `install`, `uninstall`, `prune`; `pkg build`, `pkg install`, `pkg upload` *(no `straylightd`)* |
+| **`straylight`** | Host client (`straylightd`) + local dev (`pkg`) | `status`, `add`, `remove`, `sync`, `restore`, `search`, `list` (`ls`), `show` (`info`), `gen {list, diff, rollback, pin, unpin, name, remove, prune}`; `pkg {build, install, upload}` *(no `straylightd`)* |
 | **`straylightd`** | Privileged host daemon | Varlink IPC daemon managing `/etc/freeside/packages.toml`, Btrfs generations, and `/usr/lib/freeside/state.toml` |
 | **`straylight-registry`** | Repo operator CLI & server | `serve`, `keygen`, `generate`, `sign`, `verify-attestation` |
 
 Changes to the migrated `straylight-registry` subcommands:
-- **`generate`:** Default `--branch` to `"main"` (replacing `--channel stable`), drop `--sequence`, emit content-addressed `objects/tgz/<sha256>.tar.gz`, `trees/<tree_hash>.toml{,.sig}`, and `branches/<branch>/head.toml{,.sig}`, and add `--base-tree <path|url>` + repeatable `--add-tarball <path>` so branch and promotion builds inherit unchanged packages verbatim without copying tarballs.
+- **`generate`:** Default `--branch` to `"main"` (replacing `--channel stable`), drop `--sequence`, emit content-addressed `objects/tgz/<sha256>.tar.gz`, `trees/<tree_hash>.toml{,.sig}`, `branches/<branch>/head.toml{,.sig}` (plus `branches/main/history` on `main`), and add `--base-tree <path>` (local path) + repeatable `--add-tarball <path>` so branch and promotion builds inherit unchanged packages verbatim without copying tarballs.
 - **`verify-attestation`:** Verify `attestation.toml{,.sig}` via `ssh-keygen -Y verify` against an `allowed_signers` file loaded from `main` (reused by CI and `serve`).
 - **`serve`:** Runs the HTTP registry server (Section 7).
 
@@ -247,29 +247,29 @@ Changes to the migrated `straylight-registry` subcommands:
 
 ```mermaid
 sequenceDiagram
-    participant Dev as "Dev (straylight pkg upload)"
-    participant API as "straylight-registry (Cloud Run)"
-    participant GCS as "GCS Bucket (public read)"
-    participant GHA as "GitHub Actions (packages)"
+    participant Dev as Dev (straylight pkg upload)
+    participant API as straylight-registry (Cloud Run)
+    participant GCS as GCS Bucket (public read)
+    participant GHA as GitHub Actions (packages)
 
-    Dev->>API: "POST /uploads/init (attestation.toml + SSH sig)"
-    API->>API: "Verify sig vs main authorized_builders & PR head"
-    API-->>Dev: "Signed PUT URLs (incoming/sha256.tar.gz for missing blobs)"
-    Dev->>GCS: "PUT tarballs directly (bypasses 32 MiB limit; skips existing blobs)"
-    Dev->>API: "POST /uploads/commit (attestation.toml + SSH sig)"
-    API->>GCS: "Verify all sha256 -> promote objects/tgz/, write staging/pr-N/attestation.toml"
-    Dev->>API: "POST /branches/pr-N/publish"
-    API->>GCS: "Overlay attestation batch onto main, sign, CAS branches/pr-N/head.toml"
-    Note over Dev,GHA: "Review & merge commit (no squash/rebase)"
-    GHA->>API: "POST /promote (OIDC/WIF, pr-N, head_sha)"
-    API->>API: "Verify head.sha, recipe_sha256 & intra-PR/main deps"
-    API->>GCS: "Write trees/ & CAS branches/main/head.toml"
-    API->>GCS: "Delete branches/pr-N/ & staging/pr-N/"
+    Dev->>API: POST /uploads/init (attestation.toml + SSH sig)
+    API->>API: Verify sig vs main authorized_builders & PR head
+    API-->>Dev: Signed PUT URLs (incoming/sha256.tar.gz for missing blobs)
+    Dev->>GCS: PUT tarballs directly (bypasses 32 MiB limit; skips existing blobs)
+    Dev->>API: POST /uploads/commit (attestation.toml + SSH sig)
+    API->>GCS: Verify all sha256 -> promote objects/tgz/, write staging/pr-N/attestation.toml
+    Dev->>API: POST /branches/pr-N/publish
+    API->>GCS: Overlay attestation batch onto main, sign, CAS branches/pr-N/head.toml
+    Note over Dev,GHA: Review & merge commit (no squash/rebase)
+    GHA->>API: POST /promote (OIDC/WIF, pr-N, head_sha)
+    API->>API: Verify head.sha, recipe_sha256 & intra-PR/main deps
+    API->>GCS: Write trees/ & CAS branches/main/head.toml
+    API->>GCS: Delete branches/pr-N/ & staging/pr-N/
 ```
 
 #### `straylight pkg upload` CLI Flow
-`straylight pkg upload --pkg <name>... --pr <N>` runs entirely as the developer's unprivileged user (zero `straylightd` involvement, reading the user's own `~/.ssh` / `ssh-agent` key) and uploads one or more packages in a single batch (for example, a package together with its rebuilt reverse dependents). All packages in a batch **MUST** belong to the same PR `<N>` and exact `HEAD` commit:
-1. Verify each `packages/<pkg>/` has no uncommitted changes in git, reject duplicate package names in the batch, and verify every tarball's `meta/build.toml` `recipe_sha256` matches the working recipe and single shared `HEAD` commit.
+`straylight pkg upload --pkg <name>... --pr <N> --ssh-key <PATH> --registry <URL>` runs entirely as the developer's unprivileged user (zero `straylightd` involvement; `--registry` may also be supplied via `STRAYLIGHT_REGISTRY_URL`) and uploads one or more packages in a single batch (for example, a package together with its rebuilt reverse dependents). All packages in a batch **MUST** belong to the same PR `<N>` and exact `HEAD` commit:
+1. Verify each `packages/<pkg>/` has no uncommitted changes in git, reject duplicate package names in the batch, and verify every tarball's `meta/build.toml` `recipe_sha256` matches the working recipe. *(Note: verifying `meta/build.toml`'s `src_commit` against `HEAD` and verifying `head.toml.sig` when `--base-tree` is omitted remain tracked follow-ups.)*
 2. Generate a single `attestation.toml` (`schema = "freeside-pr-attestation-v1"`, `pr`, `commit`, `base_tree`, and `[packages.<name>]` entries) and sign its raw bytes once with the user's SSH Ed25519 key (`ssh-keygen -Y sign -n freeside-pr`).
 3. Send `attestation.toml` + `attestation.toml.sig` to `POST /uploads/init`, which validates the signature against `main`'s `authorized_builders` and returns signed PUT URLs only for blobs not already present in `objects/tgz/`.
 4. Stream every missing `.tar.gz` directly to its returned signed PUT URL (bounded parallelism or sequential).
@@ -319,8 +319,8 @@ Keep `LocalDir` and `Gcs` speaking the **exact same HTTP protocol** (zero specia
 | :--- | :--- | :--- |
 | `POST /uploads/init` | Attestation SSH sig (`main` `authorized_builders`) + `PrVerifier` | Accepts `attestation.toml` + `.sig`, verifies `pr` is open and `commit == head.sha` (no duplicate pkg names), and returns PUT URLs (GCS signed URL or local `/_incoming/<sha256>.tar.gz` token URL) for blobs not yet in `objects/tgz/`. |
 | `PUT /_incoming/<sha256>.tar.gz` | Short-lived upload token (`LocalDir` only) | Streams tarball to `incoming/<sha256>.tar.gz` (size-capped, temp file + `sync_all` + `rename`). In `Gcs` mode, clients PUT directly to GCS instead. |
-| `POST /uploads/commit` | Same attestation / upload token | Verifies actual `sha256` & `size` of every blob listed in `attestation.toml` (in `incoming/` or already in `objects/tgz/`), rejects the whole batch on any failure, promotes `incoming/` blobs to `objects/tgz/<sha256>.tar.gz` (no overwrite), deletes `incoming/` blobs, and atomically replaces `staging/pr-<N>/attestation.toml{,.sig}`. |
-| `POST /branches/pr-<N>/publish` | Attestation / authorized builder | Reads `branches/main` head + tree and `staging/pr-<N>/attestation.toml{,.sig}` (confirming `commit == pr.head.sha`), overlays the batch using `repo_publish`, signs with key from GCP Secret Manager (or `--signing-key`), and CAS-writes `branches/pr-<N>/head.toml{,.sig}`. |
+| `POST /uploads/commit` | Signed attestation envelope (`attestation_toml` + `attestation_sig`) | Verifies actual `sha256` & `size` of every blob listed in `attestation.toml` (in `incoming/` or already in `objects/tgz/`), rejects the whole batch on any failure, promotes `incoming/` blobs to `objects/tgz/<sha256>.tar.gz` (no overwrite), deletes `incoming/` blobs, and atomically replaces `staging/pr-<N>/attestation.toml{,.sig}`. |
+| `POST /branches/pr-<N>/publish` | Attestation / authorized builder | Reads `branches/main` head + tree and `staging/pr-<N>/attestation.toml{,.sig}` (confirming `commit == pr.head.sha`), overlays the batch using `repository/publish.rs`, signs with key from GCP Secret Manager (or `--signing-key`), and CAS-writes `branches/pr-<N>/head.toml{,.sig}`. |
 | `POST /promote` | Cloud Run IAM (or loopback / `--admin-token`) | Verifies promotion invariants, builds delta tree on current `branches/main`, signs, CAS-advances `branches/main/head.toml{,.sig}`, then deletes `branches/pr-<N>/` and `staging/pr-<N>/`. |
 | `DELETE /branches/pr-<N>` | Cloud Run IAM (or loopback / `--admin-token`) | Deletes `branches/pr-<N>/` and `staging/pr-<N>/` when a PR closes or finishes merging. |
 | `POST /gc` | Cloud Run IAM (or loopback / `--admin-token`) | Runs two-tier garbage collection sweep (Section 9). |
@@ -371,7 +371,7 @@ Because `objects/tgz/` is content-addressed and shared across branches, promotio
 
 1. **Tier 1 (Immediate on PR merge/close):** Delete `branches/pr-<N>/` and `staging/pr-<N>/`.
 2. **Tier 2 (Scheduled `POST /gc`):**
-   - Build the live reference set from every active `branches/*` head tree **plus** the last `N` retained `main` trees (default: last 20 trees or 30 days, whichever retains more).
+   - Build the live reference set from every active `branches/*` head tree **plus** the last `N` retained `main` trees via `branches/main/history` (default `keep_main_trees = 20`; time-based 30-day retention is not yet implemented).
    - Delete `objects/tgz/<sha256>.tar.gz` blobs absent from the live set **and** older than a 24-hour grace window (protecting in-flight uploads and syncs).
    - Delete orphaned `incoming/*` blobs older than 24 hours.
    - Retain `trees/<hash>.toml{,.sig}` matching the live set; prune older unreferenced tree manifests.

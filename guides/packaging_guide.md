@@ -36,20 +36,24 @@ The manifest is written in TOML and defines the package properties, compile-time
 ```toml
 [package]
 name = "openssl"
-version = "3.3.0"
+version = "4.1.1"
 description = "Secure Sockets Layer toolkit"
 dependencies = ["musl"]
 group = "base"
 
 [[sources]]
-url = "https://www.openssl.org/source/openssl-3.3.0.tar.gz"
-checksum = { algorithm = "sha256", value = "53e66b043322a606abf0087e7699a0e033a37fa13feb9742df35c3a33b18fb02" }
+url = "https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz"
+checksum = { algorithm = "sha256", value = "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62" }
 
 [build]
-dependencies = ["musl"]
+dependencies = ["musl", "perl"]
 
 [build.environment]
-CONFIGURE_ARGS = "--prefix=/usr --openssldir=/etc/ssl --libdir=lib shared zlib-dynamic"
+CONFIGURE_ARGS = "--prefix=/usr --openssldir=/etc/ssl --libdir=lib shared no-comp"
+CC = "clang"
+
+[security]
+cpe = "cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*"
 ```
 
 ### Manifest Sections
@@ -59,6 +63,7 @@ CONFIGURE_ARGS = "--prefix=/usr --openssldir=/etc/ssl --libdir=lib shared zlib-d
 *   **`version`** (string): The upstream version of the software.
 *   **`description`** (string): A short description of the package.
 *   **`dependencies`** (array of strings): **Runtime dependencies** needed by the packaged binaries.
+*   **`meta`** (boolean, optional, default `false`): Set `meta = true` for meta-packages that intentionally produce 0 payload files in `$DESTDIR` (otherwise `fstools` treats an empty `$DESTDIR` as a build error).
 *   **`group`** (string): The profile classification:
     *   `base`: Core runtime packages (libc, shell, ssl, basic tools).
     *   `builder`: Compilers, linkers, development libraries, and build systems.
@@ -92,7 +97,7 @@ Freeside supports multiple sources per package. They are downloaded or copied in
     ```
 
 > [!IMPORTANT]
-> All `url` and `file` sources require a `checksum` table containing the `algorithm` (currently `sha256`) and the expected hex `value`.
+> All `url` and `file` sources require a `checksum` table containing the `algorithm` (currently `sha256`) and the expected hex `value`. `git` sources must **not** specify a `checksum` field.
 
 #### `[build]`
 *   **`dependencies`** (array of strings): **Build-time dependencies** (compilers, build scripts, development headers) required to compile the package.
@@ -139,39 +144,55 @@ skip_audit = false                         # Set true for local/meta/wrapper pac
 
 The packaging system automatically exports the following metadata variables to the build environment:
 
-*   **`DESTDIR`**: The absolute path to the target staging directory (only exported during the `package` phase).
+*   **`DESTDIR`**: The absolute path to the target staging directory (exported **only** during the `package` phase; stripped during `build` so build scripts cannot leak files into `$DESTDIR`).
 *   **`PKG_NAME`**: The name of the package.
 *   **`PKG_VERSION`**: The version of the package.
+*   **`PKG_DESCRIPTION`**: The package description from `[package].description`.
+*   **`PKG_DEPENDENCIES`**: Space-separated runtime dependencies.
+*   **`PKG_GROUP`**: The package group from `[package].group`.
 
 ---
 
 ## 3. The Build Recipe (`package.justfile`)
 
-The build recipe is written in the `just` execution syntax and defines how to compile the source and stage its files.
+The build recipe is written in the `just` execution syntax and defines how to extract, compile, and stage its files. `fstools` downloads/copies sources into the build workspace's `src/` directory but does **not** auto-extract archives — recipes must extract tarballs in `build:`.
 
 ### Standard targets:
 
-*   **`build`**: Compiles the source files in the container workspace.
-*   **`package`**: Installs files into the staging environment prefix designated by `$DESTDIR`.
+*   **`build`**: Extracts and compiles the source files in the container workspace.
+*   **`package`**: Installs files into the staging environment prefix designated by `$DESTDIR`. After `package:` finishes, `fstools` preserves hardlinks/symlinks/permissions, runs centralized ELF stripping (unless `[build].strip = false`), and emits deterministic `meta/files.toml` and `meta/build.toml` provenance metadata into the `.tar.gz` archive.
 
 ### Example Build Recipe: `packages/zlib/package.justfile`
 
 ```just
-# zlib package compilation instructions
-
 build:
-    cd zlib-* && ./configure $CONFIGURE_ARGS && make -j$(nproc)
+    tar -xf {{env_var("PKG_NAME")}}-{{env_var("PKG_VERSION")}}.tar.xz
+    cd {{env_var("PKG_NAME")}}-{{env_var("PKG_VERSION")}} && \
+    ./configure --prefix=/usr --shared && \
+    make
 
 package:
-    cd zlib-* && make DESTDIR="$DESTDIR" install
+    make install DESTDIR="{{env_var("DESTDIR")}}" -C {{env_var("PKG_NAME")}}-{{env_var("PKG_VERSION")}}
+    install -D -m644 {{env_var("PKG_NAME")}}-{{env_var("PKG_VERSION")}}/LICENSE -t "{{env_var("DESTDIR")}}/usr/share/licenses/{{env_var("PKG_NAME")}}/"
+
+    # Strict permissions and compliance
+    find "{{env_var("DESTDIR")}}" -type d -exec chmod 755 {} +
+    if [ -d "{{env_var("DESTDIR")}}/usr/bin" ]; then \
+        find "{{env_var("DESTDIR")}}/usr/bin" -type f -exec chmod 755 {} + || true; \
+    fi
+    if [ -d "{{env_var("DESTDIR")}}/usr/lib" ]; then \
+        find "{{env_var("DESTDIR")}}/usr/lib" -name "*.so*" -exec chmod 755 {} + || true; \
+    fi
 ```
 
-### Custom Customizations & Flags
+### Custom Flags, Patches & Authoring Helpers
 
-*   **Flag Ingestion:** Standard flags like `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, and `LDFLAGS` are predefined by the global master justfile to target musl. Use `{{env_var("VARIABLE")}}` within your recipe if you need to pass specific variables to configure scripts.
-*   **Patch Application:** To apply patches listed under the `patches/` directory, write an extraction or patch recipe in your `build` target:
+*   **Environment & Flags:** `fstools` executes `package.justfile` directly inside the `musl` compiler sandbox with the inherited container environment, the `PKG_*` metadata variables above, and any variables declared under `[build.environment]`. Declare custom `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, or `CONFIGURE_ARGS` in `[build.environment]` and reference them via `{{env_var("VARIABLE")}}` (or shell `$VARIABLE`).
+*   **Patch Application:** Local patch files live directly in `packages/<name>/` and are copied into `src/` alongside the downloaded tarball, so from inside an extracted source directory they sit at `../<patch-file>`:
     ```just
     build:
-        cd project-* && patch -p1 < ../patches/fix-bug.patch
-        cd project-* && ./configure && make
+        tar -xf {{env_var("PKG_NAME")}}-{{env_var("PKG_VERSION")}}.tar.gz
+        cd {{env_var("PKG_NAME")}}-{{env_var("PKG_VERSION")}} && patch -p1 < ../fix-bug.patch
+        cd {{env_var("PKG_NAME")}}-{{env_var("PKG_VERSION")}} && ./configure --prefix=/usr && make
     ```
+*   **Authoring Helpers (`rig utils pkg`):** Use `rig utils pkg create <name>`, `rig utils pkg checksum <url>`, `rig utils pkg verify <name>`, `rig build --pkg <name>`, and `rig utils pkg logs <name>` while developing recipes.

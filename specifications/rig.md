@@ -48,11 +48,12 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    cli["cli/ (app.py, commands.py, utils.py)"] --> ws["workspace.py (Workspace Facade & DAG Planner)"]
+    cli["cli/ (app.py, commands.py, utils.py)"] --> ws["workspace.py (Workspace Facade)"]
     mcp["mcp/ (registry.py, server.py)"] --> cli
+    ws --> plan["planner.py (PackageGraph & DAG Planner)"]
     ws --> proj["projects/ (Project ABC, ProjectRegistry, profiles/)"]
     ws --> art["artifacts/ (Artifact ABC, packages, sandbox, live_iso)"]
-    cli --> util["utils/ (pkg.py, disk.py)"]
+    cli --> util["utils/ (pkg.py, disk.py, registry.py)"]
     proj --> core["core/ (ui.py, runner.py, metadata.py, locks.py)"]
     art --> core
     util --> core
@@ -62,7 +63,8 @@ flowchart TD
 ### Module Responsibilities
 
 * **`config.py`**: Loads `freeside.toml` and deep-merges gitignored `freeside.local.toml` into `RigConfig`. Also provides `detect_single_repo()` for standalone CI checkouts without `freeside.toml`.
-* **`workspace.py`**: Top-level `Workspace` facade combining `ProjectRegistry` and OS `Artifact`s (`packages`, `sandbox`, `live_iso`). Owns `evaluate_status()`, `resolve_build_target()`, DAG `plan()` (including `package_sync` propagation from rebuilt host tools to affected package groups), `execute_plan()`, and guarded `clean()`.
+* **`workspace.py`**: Top-level `Workspace` facade combining `ProjectRegistry`, `planner.py`, and OS `Artifact`s (`packages`, `sandbox`, `live_iso`). Owns `evaluate_status()`, `resolve_build_target()`, `plan()`, `execute_plan()`, and guarded `clean()`.
+* **`planner.py`**: Pure DAG planner (`PlanStep`, `PackageGraph`, `compute_plan`) and host-tool dependency sets (`SANDBOX_HOST_TOOLS`, `PKG_HOST_TOOLS`, `LIVE_HOST_TOOLS`), propagating `package_sync` updates from rebuilt host tools to affected package groups.
 * **`projects/`**:
   * `base.py`: `Project` ABC defining common repository operations (`status()`, `build()`, `clean_paths()`, `clean()`, `lint()`, `test()`, `ci()`, `has_lint()`, `has_tests()`).
   * `registry.py`: `ProjectRegistry` and `_PROFILE_MAP`, mapping `kind` strings to `Project` subclasses and resolving `lint`/`test`/`ci` targets.
@@ -76,6 +78,7 @@ flowchart TD
 * **`utils/`**:
   * `pkg.py`: `run_fstools_cmd()` wrapper for `rig utils pkg ...` authoring and diagnostic commands.
   * `disk.py`: `inspect_disk()` (strictly read-only with Btrfs subvolume allowlist & symlink confinement) and `update_uki()`, plus `lsblk` mount/block-device safety checks.
+  * `registry.py`: Local signed repository helpers (`generate_local_repo`, `serve_local_registry`, `get_dev_pubkey`, `ensure_dev_keypair`) for `rig utils registry ...`.
 * **`core/`**:
   * `ui.py`: Unified `StepRunner` context manager (`rich.live.Live` footer + rolling tail on TTY, plain/CI `::group::` output on non-TTY), `StepSkipped`, `StepCommandError`, `extract_metric()`, and post-summary failure digest with logs in `build/logs/rig/`.
   * `runner.py`: `run_cmd()` (routes through active `StepRunner` via `_ACTIVE_RUNNER` `ContextVar`), `build_progress()`, SHA256, manifest checksum sync, and local file-URI link check.
@@ -87,7 +90,7 @@ flowchart TD
 * **`cli/`**:
   * `app.py`: Root Click group, `CliContext`, and `cli_entry()` clean error boundary (`RIG_DEBUG=1` to re-raise tracebacks).
   * `commands.py`: Top-level dev-loop verbs (`status`, `build`, `run`, `shell`, `clean`, `lint`, `test`, `ci`, `diff`, `pull`, `tag`, `mcp`).
-  * `utils.py`: `rig utils` subgroups (`pkg`, `disk`, `workspace`).
+  * `utils.py`: `rig utils` subgroups (`pkg`, `disk`, `registry`, `workspace`).
 
 ---
 
@@ -123,7 +126,7 @@ flowchart TD
 2. **Register it** in `_PROFILE_MAP` inside `rig/src/rig/projects/registry.py` (`"go": GoProject`).
 3. **Add standalone CI detection** in `detect_single_repo()` inside `rig/src/rig/config.py` (e.g., `(target / "go.mod").is_file()` → `kind="go"`).
 4. **Declare the repo** in `freeside.toml` (`[repos.<name>]` with `kind = "go"`), and add toolchain setup (e.g., `actions/setup-go`) before `freeside-os/.github/actions/rig@main` in that repo's `ci.yml`.
-5. Everything else (`status`, `build`, `clean`, `lint`, `test`, `ci`, `diff`, `pull`, `tag`, `mcp`) works automatically. If the new tool feeds `sandbox` or `live-iso`, also add it to `_SANDBOX_HOST_TOOLS` / `_LIVE_HOST_TOOLS` in `rig/src/rig/workspace.py`.
+5. Everything else (`status`, `build`, `clean`, `lint`, `test`, `ci`, `diff`, `pull`, `tag`, `mcp`) works automatically. If the new tool feeds packages, `sandbox`, or `live-iso`, also add it to `PKG_HOST_TOOLS`, `SANDBOX_HOST_TOOLS`, or `LIVE_HOST_TOOLS` in `rig/src/rig/planner.py`.
 
 ### B. Adding a New OS Artifact
 
@@ -159,27 +162,33 @@ flowchart LR
 
 ## 5. Command Reference (Verb-First CLI)
 
+### Global Options
+All commands accept root flags: `--workspace PATH`, `-y/--yes`, `--no-rebuild`, `--dry-run`, `--non-interactive`, and `-v/--verbose`.
+
 ### Core Dev Loop
 * `rig status [group] [--group GROUP] [--repo REPO] [--repos-only]` — Unified freshness across host tools, packages, sandbox, Live ISO, and git repositories (`-v`, `--json`). Wintermute's `/workspace` view consumes `rig status --repos-only --json`.
-* `rig build [target] [--dry-run] [--skip-live-iso]` — Build any target (compiles artifacts only; use `rig test` / `rig ci` for tests; captured output by default, pass `-v/--verbose` to stream, or `--dry-run` to preview the minimal DAG rebuild plan):
-  * `all` (default) — full pipeline up through Live ISO
+* `rig build [target] [--dry-run] [--outdated] [--pkg NAME] [--group GROUP] [--dependents PKG] [--keep-sandbox] [--force] [--skip-live-iso | --no-skip-live-iso] [--no-sandbox-rebuild]` — Build any target (compiles artifacts only; use `rig test` / `rig ci` for tests; captured output by default, pass `-v/--verbose` to stream, or `--dry-run` to preview the minimal DAG rebuild plan):
+  * `all` (default) — full pipeline up through Live ISO (unless `[live].skip_live_iso = true`)
   * `tools` — all host tools (`straylight`, `fstools`, `installer`)
   * `straylight` | `fstools` | `installer` — single host tool
   * `sandbox` — compiler sandbox (`build/sandbox-root.tgz`)
   * `live-iso` (alias `live`) — Live ISO (`build/freeside-live.iso`)
-  * `stale` — all stale OS packages
+  * `--outdated` — build all stale/missing OS packages across all non-excluded groups
   * `--pkg <name>` — single OS package inside sandbox
   * `--group <group>` — all OS packages in a group (e.g. `base`, `system`, `extra`)
   * `--dependents <pkg>` — reverse dependents of a package
-  * `--skip-live-iso` — rebuild all stale upstream artifacts (host tools, sandbox, packages) without assembling the Live ISO
+  * `--keep-sandbox` — retain the extracted sandbox directory after package builds for debugging
+  * `--force` — force rebuild even if up-to-date
+  * `--skip-live-iso` / `--no-skip-live-iso` — toggle Live ISO assembly (defaults to `[live].skip_live_iso`)
+  * `--no-sandbox-rebuild` — skip rebuilding `sandbox-root.tgz` when stale
 * `rig run [--installed] [--disk PATH] [--memory SIZE]` — Ensure Live ISO is fresh and boot QEMU (`--installed` boots the target disk directly).
-* `rig shell` — Interactive bash shell inside the compiler sandbox (`systemd-nspawn`).
-* `rig clean <tools|sandbox|live|packages|all|project> [--dry-run] [--include-disk] [-y/--yes]` — Clean workspace artifacts (target required; previews paths & sizes and prompts for confirmation; preserves `build/disk.img` unless `--include-disk`; never deletes block devices).
+* `rig shell` — Interactive bash shell inside an extracted compiler sandbox (`systemd-nspawn`).
+* `rig clean <tools|sandbox|live|packages|all|project> [--dry-run] [--include-disk] [--disk PATH] [--old] [-y/--yes]` — Clean workspace artifacts (target required; previews paths & sizes and prompts for confirmation; `--old` deletes orphaned/old-version package tarballs when cleaning `packages`; preserves `build/disk.img` unless `--include-disk`; never deletes block devices).
 
-### Quality & CI (default: all repos)
-* `rig lint [repo]` — Lint all repos by default, or pass a repo name / `--path <dir>`.
-* `rig test [repo]` — Run tests for all repos by default, or pass a repo name / `--path <dir>`.
-* `rig ci [repo]` — Full lint + test across all repos by default, or pass a repo name / `--path <dir>`.
+### Quality & CI (default: all repos, including `rig` itself)
+* `rig lint [repo] [--all] [--path DIR] [--fail-fast] [-v/--verbose]` — Lint all repos by default, or pass a repo name / `--path <dir>`.
+* `rig test [repo] [--all] [--path DIR] [--fail-fast] [-v/--verbose]` — Run tests for all repos by default, or pass a repo name / `--path <dir>`.
+* `rig ci [repo] [--all] [--path DIR] [--fail-fast] [-v/--verbose]` — Full lint + test across all repos by default, or pass a repo name / `--path <dir>`.
 
 Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace init`, `pull`, `tag`) render a Rich live progress footer, per-step status checklist, and a 1-line total on interactive TTYs (`-v/--verbose` adds a summary table after scrolled output), and emit plain ANSI-free output (with `::group::` / `::endgroup::` markers on GitHub Actions) in non-TTY/CI/MCP environments. Failed steps write full logs under `build/logs/rig/` and print a failure digest at the bottom.
 
@@ -196,7 +205,7 @@ Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace in
 * `rig utils disk ...` — Target disk / USB drive tools (`inspect`, `update-uki`).
 * `rig utils registry ...` — Local signed repository generation & HTTP registry server (`generate`, `serve`, `pubkey`).
 * `rig utils workspace init` — Bootstrap workspace & clone repos from `freeside.toml`.
-* `rig mcp` — Multiplexed async stdio MCP server.
+* `rig mcp [--include-all] [--allow-root PATH]` — Multiplexed async stdio MCP server (`--allow-root` is repeatable to whitelist external workspace/build roots).
 
 ---
 
@@ -204,9 +213,10 @@ Multi-step commands (`build`, `lint`, `test`, `ci`, `clean`, `utils workspace in
 
 Committed workspace defaults live in `freeside.toml` at the repository root. Developers may override any setting locally via a gitignored `freeside.local.toml` (deep-merged on load).
 
+* `[workspace]`: Configures GitHub org (`org`), workspace directories (`build_dir`, `packages_dir`, `output_dir`), and optional `exclude_groups` (default `[]`).
 * `[sandbox]`: Configures compiler sandbox assembly (`mode = "tarball" | "packages"`, default `"tarball"`; `fetch_missing = false`; optional `repo_url`, `branch`, `cache_dir`, `public_key`, `keys_dir`, `allow_unsigned`, `allow_insecure_http`). Forwarded explicitly to `straylight pkg build` so workspace builds have a single source of truth without duplicating config. In `"packages"` mode, `rig` omits `sandbox-root.tgz` assembly from build plans and tracks readiness from `base`/`builder` packages directly.
-* `[repos.<name>]`: Declares `kind` (`rust`, `python-pex`, `python`, `packages`, `docs`, `meta`, `custom`), optional `binaries`, and optional `package_sync` (`mode = "binary"` or `"source-tarball"`).
-* `[live]`, `[live.qemu]`, `[live.qemu.network]`: Configures `iso`, `disk` (raw file or physical block device with `lsblk` mount guards and clean protection), `disk_size`, `memory`, `cpus`, `ovmf`, `accel`, `display`, `extra_args`, and networking (`user` + `hostfwd`, `bridge`, `none`).
+* `[repos.<name>]`: Declares `kind` (`rust`, `python-pex`, `python`, `packages`, `docs`, `meta`, `custom`), optional `path`, `repo`, `optional`, `binaries`, and optional `package_sync` (`pkg`, `mode = "binary" | "source-tarball"`, optional `archive`).
+* `[live]`, `[live.qemu]`, `[live.qemu.network]`: Configures `iso`, `disk` (raw file or physical block device with `lsblk` mount guards and clean protection), `disk_size`, `groups`, `skip_live_iso`, `memory`, `cpus`, `ovmf`, `accel`, `display`, `extra_args`, and networking (`mode` = `user` | `bridge` | `none`, `model`, `hostfwd`, `bridge`).
 
 ---
 
@@ -227,7 +237,7 @@ Committed workspace defaults live in `freeside.toml` at the repository root. Dev
 `rig mcp` starts a multiplexed async JSON-RPC 2.0 stdio MCP server (`tools/list`, `tools/call`, `notifications/cancelled`):
 * Concurrent calls run in separate `asyncio` tasks backed by async subprocesses.
 * `notifications/cancelled` terminates the matching child subprocess (`SIGTERM`, then `SIGKILL`).
-* Tools expose `annotations.readOnlyHint`, `_meta.affected_repos`, `_meta.lock_scope`, and optional `_workspace` / `_build_root` overrides for isolated worktree execution.
+* Tools expose `annotations.readOnlyHint`, `annotations.destructiveHint`, `_meta.affected_repos`, `_meta.lock_scope`, and optional `_workspace` / `_build_root` overrides for isolated worktree execution.
 * Cross-process `fcntl.flock` locks in `build/.locks/<scope>.lock` coordinate `pkg`, `sandbox`, `live`, and `host` builds across CLI and MCP clients.
 * `build_cli_argv()` always runs subprocesses with `--non-interactive` / `RIG_NON_INTERACTIVE=1`, and transparently injects `--yes` only for commands marked `auto_yes=True` in `@tool_meta` (currently `build`, so building `base`/`builder` packages can rebuild `sandbox-root.tgz` without blocking). Commands that confirm physical block device writes (e.g. `utils disk update-uki`) keep `auto_yes=False` and remain fail-closed.
 * Commands marked `mcp_blocked=True` (currently `clean`) are always excluded from `tools/list` — even with `rig mcp --include-all` — and rejected by `build_cli_argv()`.
@@ -244,4 +254,4 @@ Sub-repositories use the composite GitHub Action `freeside-os/.github/actions/ri
     command: ci
 ```
 
-`rig ci --path .` auto-detects the repository type (`Cargo.toml` -> `cargo fmt`/`clippy`/`test`, `pyproject.toml` -> `uvx ruff check`/`pytest`, `packages/` -> `fstools pkg verify --all`, `docs` -> forbidden local file URI link check, `.github` -> `yamllint` + link check).
+`rig ci --path .` auto-detects the repository type (`Cargo.toml` -> `cargo fmt`/`clippy`/`test`, `pyproject.toml` -> `uvx ruff check`/`pytest`, `packages/` -> `fstools pkg verify --all` via `build/fstools` → `uv run --project fstools` → `uvx`, `docs` -> forbidden local file URI link check, `.github` -> `yamllint` + link check).

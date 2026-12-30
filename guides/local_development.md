@@ -31,8 +31,12 @@ freeside/ (Workspace Root)
 ├── rig/                         # Workspace DAG build/dev conductor, freshness tracker, and QEMU runner
 ├── straylight/                  # git@github.com:freeside-os/straylight.git
 │                                # Rust CLI client, compilation daemon (straylightd), and state sync orchestrator
+├── system/                      # System profile definitions (system/profiles.toml)
+├── website/                     # Public landing site (freeside-os.github.io)
 ├── wintermute/                  # git@github.com:freeside-os/wintermute.git
 │                                # Autonomous agentic development and packaging harness
+├── freeside.toml                # Committed workspace defaults (override via gitignored freeside.local.toml)
+├── .mise.toml                   # Toolchain versions & auto-sync enter hooks
 └── bootstrap/                   # git@github.com:freeside-os/bootstrap.git (optional: --include-bootstrap)
                                  # Stage 0/1 compilation engine, Docker build envs, sandbox packaging
 ```
@@ -42,7 +46,8 @@ freeside/ (Workspace Root)
 Your local development machine must satisfy the following:
 *   **Operating System:** Linux (Arch Linux or Freeside OS with the `dev` profile)
 *   **Privileges:** `run0` / polkit access (systemd — `rig` uses `run0` for privilege elevation on both Arch and Freeside; `sudo` is not required or installed on Freeside)
-*   **Required Packages:** `mise` (recommended — manages `python`, `uv`, `just`, and `rust`), `systemd` (with `systemd-nspawn` and `run0`), `curl`, `tar`, `docker` (optional, for Stage 0 build)
+*   **Required Packages:** `mise` (recommended — manages `python`, `uv`, `just`, and `rust`), `systemd` (with `systemd-nspawn` and `run0`), `curl`, `tar`
+*   **Optional / Feature-Specific Packages:** `dosfstools`, `mtools`, `squashfs-tools`, `libisoburn` (`xorriso`) for Live ISO builds; `qemu-full` (`qemu-system-x86_64`, `qemu-img`) + `edk2-ovmf` for VM runs; `grype` for `rig utils pkg audit`; `docker` for Stage 0 bootstrap builds
 
 ### Quick Start
 
@@ -71,13 +76,14 @@ Your local development machine must satisfy the following:
     skip_live_iso = true
     ```
     Setting `skip_live_iso = true` implicitly adds `live-image` to excluded groups in both `rig status` and `rig build` (you can still override on the CLI with `--no-skip-live-iso` or target `rig build live-iso` / `rig build --group <group>` directly).
-5.  **Provide the Stage 0/1 compiler sandbox:**
-    Place a prebuilt `sandbox-root.tgz` at `build/sandbox-root.tgz`, or build Stage 0 locally (see [Building the Bootstrapping Sandbox](#a-building-the-bootstrapping-sandbox) below).
+5.  **Configure the compiler sandbox:**
+    *   **`tarball` mode (default):** Place a prebuilt sandbox tarball at `build/sandbox-root.tgz` (or copy from `sandbox/` / run Stage 0 bootstrap; see [Building the Bootstrapping Sandbox](#a-building-the-bootstrapping-sandbox) below).
+    *   **`packages` mode:** Set `[sandbox] mode = "packages"` (optionally `fetch_missing = true` with a repository URL) in `freeside.local.toml` to assemble the sandbox directly from compiled `base` + `builder` tarballs without packing `sandbox-root.tgz`.
 6.  **Check status and build:**
     ```bash
     rig status              # Fetches repos, shows per-group package status (add -v for full lists)
-    rig build               # Builds host tools, stale/missing packages, and sandbox (respects freeside.local.toml)
-    rig build --outdated    # Rebuilds only stale/missing packages (respecting excluded groups)
+    rig build               # Builds host tools, sandbox, core/live packages, and Live ISO (respects freeside.local.toml)
+    rig build --outdated    # Rebuilds all stale/missing packages across non-excluded groups (including server/extra)
     ```
 
 ---
@@ -89,11 +95,7 @@ Your local development machine must satisfy the following:
 Freeside OS bootstrapping is a two-stage process:
 
 1.  **Stage 0: Alpine Host Sandbox (One-time Setup)**
-    To build the initial musl-based compiler sandbox core inside a Docker container, execute:
-    ```bash
-    just bootstrap::build-sandbox
-    ```
-    This command runs Stage 0 Alpine host container assembly and packages the results to `build/bootstrap/sandbox-root.tgz`.
+    Clone the optional `bootstrap/` repository (`rig utils workspace init --include-bootstrap`) and run its Docker build/assembly pipeline to compile the initial musl-based `base` and `builder` packages into `build/bootstrap/sandbox-root.tgz`. (See [Bootstrapping & Sandbox Specification](../specifications/bootstrapping_sandbox.md) for details.)
 
 2.  **Stage 0 to Stage 1 Promotion (Manual Step)**
     Since Straylight expects the sandbox core at the root of the builder output, manually copy the sandbox tarball:
@@ -160,9 +162,9 @@ You can use `rig build --pkg <package-name>` (recommended) or invoke the local `
     ```
 2.  **What happens under the hood:**
     *   Straylight checks for an extracted sandbox under `STRAYLIGHT_BUILDER_ROOT/sandbox/`.
-    *   If missing, it locates `sandbox-root.tgz` and extracts it.
-    *   It mounts the sandbox container, binds the package source folder and builder workspaces, and executes the compilation targets.
-    *   Completed package outputs are compiled and written directly into `STRAYLIGHT_BUILDER_OUTPUT_ROOT`.
+    *   If missing, it initializes the sandbox according to the active sandbox mode: extracting `sandbox-root.tgz` (`tarball` mode) or unpacking `base` + `builder` tarballs in parallel (`packages` mode, optionally fetching missing tarballs when `fetch_missing = true`).
+    *   It injects the host `build/fstools` PEX into `sandbox/usr/bin/fstools`, launches `systemd-nspawn` with read-only recipe mounts and disk-backed `meta`/`logs`/`workspace` binds, and executes `fstools pkg build` inside the container.
+    *   Completed package tarballs are written directly into `STRAYLIGHT_BUILDER_OUTPUT_ROOT`.
 
 ### D. Running the Wintermute AI Agent
 
@@ -179,13 +181,15 @@ See the [Wintermute Platform Guide](wintermute.md) for full CLI options, REPL sl
 
 ## 3. Maintenance & Clean Operations
 
-To clean temporary workspaces, Cargo build outputs, and transient build sandboxes:
+To clean host project build directories (`target/`, `.venv/`, `.pytest_cache/`, `dist/`) and `build/meta/host-tools-info.toml`:
 ```bash
 rig clean tools
 ```
 
-To preview what would be deleted before cleaning, or purge compiled packages / Live ISO:
+To clean extracted sandbox directories or orphaned/old-version package tarballs, previewing first with `--dry-run`:
 ```bash
+rig clean sandbox --dry-run
+rig clean packages --old --dry-run
 rig clean live --dry-run
 rig clean live
 ```
