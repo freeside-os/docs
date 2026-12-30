@@ -96,6 +96,7 @@ Freeside supports multiple sources per package. They are downloaded or copied in
 
 #### `[build]`
 *   **`dependencies`** (array of strings): **Build-time dependencies** (compilers, build scripts, development headers) required to compile the package.
+*   **`strip`** (boolean, optional): Controls automatic ELF stripping during staging (defaults to `true`). Set `strip = false` to disable stripping (for example, when packaging pre-built or sensitive binaries that must retain full symbols). `fstools` preserves hardlinks, symlinks, and permissions when staging `$DESTDIR` and strips each hardlinked inode once before restoring links.
 
 #### `[build.environment]` (or `[build.env]`)
 Key-value pairs defining environment variables that will be exported to the shell when running build and package recipes. This is the correct place to specify custom compiler and linker flags (such as `CFLAGS` or `LDFLAGS`).

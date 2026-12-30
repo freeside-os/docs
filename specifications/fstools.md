@@ -22,6 +22,8 @@ Whereas [`rig`](rig.md) acts as the top-level host workspace conductor and DAG p
 | --- | --- |
 | `cli.py` | Root `fstools` Click CLI entrypoint and unified `fstools status` freshness reporter. |
 | `pkg.py` / `pkg_parser.py` | `package.manifest` parsing, topological dependency/reverse-dependency sorting, cycle detection, sandboxed package builds, SBOM/file ledger generation (`meta/files.toml`), and OSV vulnerability auditing. |
+| `staging.py` | Inode-preserving `$DESTDIR` staging (hardlinks, symlinks, permissions, and timestamps). |
+| `strip.py` | Centralized ELF binary stripping (`ET_EXEC`, `ET_DYN`, and `.ko` modules) with hardlink preservation and mode restoration. |
 | `build_meta.py` | Artifact staleness and freshness evaluation across packages, compiler sandbox, and Live ISO (`UP-TO-DATE`, `STALE`, `MISSING`). |
 | `sandbox.py` | Pure Stage 1 musl compiler sandbox assembly (`build/sandbox-root.tgz`) from compiled `base` and `builder` packages. |
 | `initrd.py` | Compressed `newc` CPIO initramfs generation and archive inspection. |
