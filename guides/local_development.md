@@ -40,9 +40,45 @@ freeside/ (Workspace Root)
 ### Host Requirements
 
 Your local development machine must satisfy the following:
-*   **Operating System:** Linux (Arch Linux is recommended)
-*   **Privileges:** Sudo/root access (required for container sandboxing via `systemd-nspawn`)
-*   **Required Packages:** `just` (>= 1.51.0), `uv`, `systemd` (with `systemd-nspawn`), `curl`, `tar`, `docker` (optional, for Stage 0 build)
+*   **Operating System:** Linux (Arch Linux or Freeside OS with the `dev` profile)
+*   **Privileges:** `run0` / polkit access (systemd — `rig` uses `run0` for privilege elevation on both Arch and Freeside; `sudo` is not required or installed on Freeside)
+*   **Required Packages:** `mise` (recommended — manages `python`, `uv`, `just`, and `rust`), `systemd` (with `systemd-nspawn` and `run0`), `curl`, `tar`, `docker` (optional, for Stage 0 build)
+
+### Quick Start
+
+1.  **Clone the workspace root and enter it:**
+    ```bash
+    git clone git@github.com:freeside-os/freeside.git
+    cd freeside
+    ```
+2.  **Activate `mise` in your shell** (for `fish`, follow the [mise fish setup](https://mise.jdx.dev/shell-setup.html#fish)) and install the toolchain:
+    ```bash
+    mise install
+    ```
+    Entering the directory runs `.mise.toml`'s enter hook, which auto-syncs `rig/.venv` and `wintermute/.venv`. On `musl` hosts (including Freeside) where `musl-clang` is absent, the hook automatically sets `CC=clang` (or `cc`) so Python C extensions build cleanly from source.
+3.  **Bootstrap sub-repositories and build directories:**
+    ```bash
+    rig utils workspace init
+    ```
+    This clones all configured sub-repos and creates `build/` and `build/packages/`. Pass `--include-bootstrap` if you also need the optional `bootstrap` repo.
+4.  **Optional — customize local build scope (`freeside.local.toml`):**
+    Not every dev machine needs to build every package group or the Live ISO. Create a gitignored `freeside.local.toml`:
+    ```toml
+    [workspace]
+    exclude_groups = ["server", "extra"]
+
+    [live]
+    skip_live_iso = true
+    ```
+    Setting `skip_live_iso = true` implicitly adds `live-image` to excluded groups in both `rig status` and `rig build` (you can still override on the CLI with `--no-skip-live-iso` or target `rig build live-iso` / `rig build --group <group>` directly).
+5.  **Provide the Stage 0/1 compiler sandbox:**
+    Place a prebuilt `sandbox-root.tgz` at `build/sandbox-root.tgz`, or build Stage 0 locally (see [Building the Bootstrapping Sandbox](#a-building-the-bootstrapping-sandbox) below).
+6.  **Check status and build:**
+    ```bash
+    rig status              # Fetches repos, shows per-group package status (add -v for full lists)
+    rig build               # Builds host tools, stale/missing packages, and sandbox (respects freeside.local.toml)
+    rig build --outdated    # Rebuilds only stale/missing packages (respecting excluded groups)
+    ```
 
 ---
 
@@ -77,7 +113,7 @@ Freeside OS bootstrapping is a two-stage process:
 
 *   **Check Workspace Freshness:**
     ```bash
-    rig status
+    rig status              # Add -v to expand stale/missing packages and dirty file lists
     ```
 *   **Straylight CLI (`build/straylight` & synced source tarball):**
     ```bash
@@ -108,18 +144,19 @@ Freeside OS bootstrapping is a two-stage process:
 
 ### C. Compiling Packages Locally
 
-You can use the local `straylight` binary to build packages. The CLI requires three environment variables to define its locations:
+You can use `rig build --pkg <package-name>` (recommended) or invoke the local `straylight` binary directly. The CLI requires three environment variables to define its locations:
 
 *   `STRAYLIGHT_PACKAGES_ROOT`: Location of the package source directory (e.g. `$(pwd)/packages`).
 *   `STRAYLIGHT_BUILDER_ROOT`: Location of the build sandbox and staging workspace (e.g. `$(pwd)/build`).
 *   `STRAYLIGHT_BUILDER_OUTPUT_ROOT`: Location where compiled tarballs are written (e.g. `$(pwd)/build/packages`).
 
-1.  Run the build command using `sudo -E` to preserve these variables:
+1.  Run the build command using `run0 --setenv=...` to preserve these variables:
     ```bash
-    STRAYLIGHT_PACKAGES_ROOT="$(pwd)/packages" \
-    STRAYLIGHT_BUILDER_ROOT="$(pwd)/build" \
-    STRAYLIGHT_BUILDER_OUTPUT_ROOT="$(pwd)/build/packages" \
-    sudo -E build/straylight build --pkg <package-name>
+    run0 \
+      --setenv=STRAYLIGHT_PACKAGES_ROOT="$(pwd)/packages" \
+      --setenv=STRAYLIGHT_BUILDER_ROOT="$(pwd)/build" \
+      --setenv=STRAYLIGHT_BUILDER_OUTPUT_ROOT="$(pwd)/build/packages" \
+      -- build/straylight pkg build --pkg <package-name>
     ```
 2.  **What happens under the hood:**
     *   Straylight checks for an extracted sandbox under `STRAYLIGHT_BUILDER_ROOT/sandbox/`.
